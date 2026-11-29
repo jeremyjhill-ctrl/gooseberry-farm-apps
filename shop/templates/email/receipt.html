@@ -1,0 +1,50 @@
+{% extends "email/base.html" %}{% from "email/_button.html" import button %}
+{% block content %}
+<h1 style="margin:0 0 6px;font-size:24px;line-height:1.25;color:#1E2A20">Thank you, {{ first }}!</h1>
+{% for para in thanks %}<p style="margin:0 0 12px">{{ para }}</p>{% endfor %}
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 6px;border-top:2px solid #2F5D3A">
+  <tr><td colspan="2" style="padding:12px 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#4F5A51;font-weight:bold">
+    Your order · <span style="font-family:Menlo,Consolas,monospace;letter-spacing:.04em">{{ code }}</span></td></tr>
+  {% for l in items %}
+  <tr><td style="padding:8px 0;border-bottom:1px solid #EEEFE8;vertical-align:top">{{ l.qty }} × <b>{{ l.name }}</b>
+      {% if l.note %}<div style="font-size:14px;color:#4F5A51">{{ l.note }}</div>{% endif %}
+      {% for a in l.answers %}<div style="font-size:14px;color:#4F5A51">{{ a.q }}: {% if a.url %}<a href="{{ a.url }}" style="color:#2F5D3A">see your photo</a>{% else %}{{ a.a }}{% endif %}</div>{% endfor %}</td>
+    <td align="right" style="padding:8px 0 8px 10px;border-bottom:1px solid #EEEFE8;vertical-align:top;white-space:nowrap">{{ l.amount }}</td></tr>
+  {% endfor %}
+  {% if shipping %}<tr><td style="padding:6px 0;color:#4F5A51">Shipping</td><td align="right" style="padding:6px 0;color:#4F5A51">{{ shipping }}</td></tr>{% endif %}
+  <tr><td style="padding:6px 0;color:#4F5A51">Sales tax</td><td align="right" style="padding:6px 0;color:#4F5A51">{{ tax }}</td></tr>
+  <tr><td style="padding:8px 0;font-weight:bold;font-size:18px;border-top:1px solid #E2E4DA">Total paid</td>
+    <td align="right" style="padding:8px 0;font-weight:bold;font-size:18px;border-top:1px solid #E2E4DA">{{ total }}</td></tr>
+</table>
+
+{% for d in due %}<p style="margin:12px 0;padding:12px 14px;background:#E8F0DD;border-radius:10px"><b>{{ d }}</b></p>{% endfor %}
+{% if pickup_note %}<p style="margin:12px 0">{{ pickup_note }}</p>{% endif %}
+{% if ship_to %}<p style="margin:12px 0"><b>We'll ship to:</b><br>{% for x in ship_to %}{{ x }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
+
+{% if passes %}
+<h2 style="margin:24px 0 4px;font-size:19px">Your pass{{ 'es' if passes|length > 1 }}</h2>
+<p style="margin:0 0 8px;color:#4F5A51;font-size:15px">Show the QR code at the farm (on your phone is fine). {{ booking_text }}</p>
+{% for p in passes %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0;border:1px solid #E2E4DA;border-radius:12px">
+  <tr><td width="150" style="padding:12px;vertical-align:top"><a href="{{ p.url }}"><img src="{{ p.qr }}" width="140" height="140" alt="QR code for pass {{ p.code }}"
+      style="display:block;width:140px;height:140px;border:0"></a></td>
+    <td style="padding:12px 12px 12px 0;vertical-align:top">
+      <b style="font-size:17px">{{ p.title }}</b>{% if p.gift_for %}<div style="color:#4F5A51">A gift for {{ p.gift_for }}</div>{% endif %}
+      <div style="margin-top:4px;color:#4F5A51;font-size:14px">Code <span style="font-family:Menlo,Consolas,monospace;font-weight:bold;color:#1E2A20">{{ p.code }}</span></div>
+      {{ button(p.url, 'See your pass') }}
+      {% if p.gift_for %}{{ button(p.card, 'Print a gift card', ghost=True) }}{% endif %}
+    </td></tr>
+</table>
+{% endfor %}
+<p style="margin:6px 0 0;font-size:15px">{{ booking_link_text }} <a href="{{ booking_url }}" style="color:#2F5D3A;font-weight:bold">{{ booking_host }}</a></p>
+{% endif %}
+
+{{ button(order_url, 'See your order') }}
+{% endblock %}
+{% block small %}
+<div style="margin-top:16px;padding-top:12px;border-top:1px solid #E2E4DA">
+  <b>Terms you agreed to</b>{% if agreed_when %} ({{ agreed_when }}){% endif %}
+  {% for para in terms %}<p style="margin:6px 0 0">{{ para }}</p>{% endfor %}
+</div>
+{% endblock %}

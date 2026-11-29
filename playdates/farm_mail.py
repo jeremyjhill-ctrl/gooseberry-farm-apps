@@ -40,7 +40,8 @@ STATUSES = ("sent", "waiting", "failed", "off", "console")
 CENTRAL = ZoneInfo("America/Chicago")
 
 COLUMNS = (("email_status", "TEXT DEFAULT ''"), ("email_note", "TEXT DEFAULT ''"), ("email_tries", "INTEGER DEFAULT 0"),
-           ("email_sent_at", "TEXT DEFAULT ''"), ("email_next_try", "TEXT DEFAULT ''"), ("email_kind", "TEXT DEFAULT ''"))
+           ("email_sent_at", "TEXT DEFAULT ''"), ("email_next_try", "TEXT DEFAULT ''"), ("email_kind", "TEXT DEFAULT ''"),
+           ("email_html", "TEXT DEFAULT ''"))  # the formatted version of a shop email, sent alongside the text (Nov 29, 2026)
 
 _mailer = {}
 
@@ -176,7 +177,8 @@ def deliver(con, outbox_id, kind, by_hand=False, spare=0):
             _set(con, outbox_id, email_status="waiting", email_kind=kind, email_next_try=iso(next_reset(now)),
                  email_note="Held: the farm's daily email limit ({}) was reached. It goes out after the evening reset.".format(daily_limit(con)))
             return "waiting"
-        outcome, note = m.send_result(row["recipient"], row.get("subject") or "Gooseberry Bridge Farm", row["body"])
+        outcome, note = m.send_result(row["recipient"], row.get("subject") or "Gooseberry Bridge Farm", row["body"],
+                                      row.get("email_html") or None)
         tries = int(row.get("email_tries") or 0) + 1
         if outcome == "sent":
             _set(con, outbox_id, email_status="sent", email_kind=kind, email_tries=tries, email_sent_at=iso(now), email_note="", email_next_try="")

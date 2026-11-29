@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only"><title>{{ subject }}</title></head>
+{# Shop emails (Nov 29, 2026). Tables and inline styles because that's what email apps understand. Everything that
+   matters is also in words, since some email apps hide pictures until the reader taps "show images". #}
+<body style="margin:0;padding:0;background:#F7F5EE;font-family:Helvetica,Arial,sans-serif;color:#1E2A20">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{{ preview }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F5EE">
+<tr><td align="center" style="padding:20px 10px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #E2E4DA">
+    <tr><td align="center" bgcolor="#2F5D3A" style="background:#2F5D3A;padding:22px 20px">
+      <a href="{{ shop_url }}" style="text-decoration:none"><img src="{{ logo_url }}" width="280" alt="Gooseberry Bridge Farm"
+        style="display:block;width:280px;max-width:100%;height:auto;border:0;color:#ffffff;font-size:22px;font-weight:bold"></a>
+    </td></tr>
+    <tr><td style="padding:26px 26px 10px;font-size:16px;line-height:1.55">
+      {% block content %}{% endblock %}
+      {% if signoff %}<p style="margin:22px 0 0">{% for line in signoff %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
+    </td></tr>
+    <tr><td style="padding:16px 26px 24px;font-size:13px;line-height:1.5;color:#4F5A51">
+      Questions? Just reply to this email{% if farm_email %} or write to <a href="mailto:{{ farm_email }}" style="color:#2F5D3A">{{ farm_email }}</a>{% endif %}.
+      {% block small %}{% endblock %}
+    </td></tr>
+  </table>
+  <div style="font-size:12px;color:#4F5A51;padding:14px 10px">Gooseberry Bridge Farm · Rogersville, Missouri · <a href="{{ shop_url }}" style="color:#4F5A51">{{ shop_host }}</a></div>
+</td></tr></table>
+</body></html>

@@ -177,7 +177,7 @@ class MemoryMail:
     def send_result(self, to, subject, text, html=None):
         if self.refuse_with:
             return self.refuse_with
-        self.sent.append({'to': to, 'subject': subject, 'text': text})
+        self.sent.append({'to': to, 'subject': subject, 'text': text, 'html': html})
         return 'sent', 'memory'
 
 

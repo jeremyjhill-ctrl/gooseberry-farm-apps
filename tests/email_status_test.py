@@ -202,6 +202,16 @@ check("a skipped notice isn't held for the evening", farm_mail.retry_due(con()) 
       q("SELECT email_status FROM outbox WHERE recipient='farm-c@example.com'")[0]["email_status"] == "off")
 staff.post("/shop/admin/settings/email", data={"shop_emails": "1", "email_daily_limit": "40"})
 
+# ---------------------------------------------------------------- the formatted version goes along (Nov 29, 2026)
+c = con()
+c.execute("""INSERT INTO outbox(booking_id, channel, recipient, subject, body, created_at, email_html)
+             VALUES (NULL, 'email', 'fancy@example.com', 'Hi', 'Hi in text', ?, '<p>Hi in html</p>')""", (dt.datetime.now().isoformat(),))
+i = c.execute("SELECT MAX(id) FROM outbox").fetchone()[0]
+farm_mail.deliver(c, i, "shop")
+c.close()
+got = [m for m in M.sent if m["to"] == "fancy@example.com"]
+check("a shop email with a formatted version sends both", got and got[-1]["text"] == "Hi in text" and got[-1]["html"] == "<p>Hi in html</p>", got)
+
 # ---------------------------------------------------------------- how Resend's real refusals are sorted
 import mailer  # noqa: E402
 check("Resend's daily limit (429 daily_quota_exceeded) means wait", mailer.classify_refusal(429, '{"name":"daily_quota_exceeded"}')[0] == "limit")

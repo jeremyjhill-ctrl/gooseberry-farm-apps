@@ -21,6 +21,8 @@ Settings (environment variables):
   SHIPPO_API_KEY              shipping labels through Shippo (shippo_test_... practice, shippo_live_... real postage)
 """
 import base64
+import struct
+import zlib
 import csv
 import datetime as dt
 import hashlib
@@ -97,6 +99,10 @@ DEFAULT_SETTINGS = {
     "market_dates": [],        # [{"date": "2026-12-05", "start": "09:00", "end": "13:00", "off": false}]
     "market_cutoff_days": 1,   # orders for a market day close this many days before it...
     "market_cutoff_time": "08:00",  # ...at this time (the van gets loaded the day before)
+    # The personal part of customer emails (Nov 29, 2026): a thank-you near the top of the receipt, and a sign-off.
+    "receipt_thanks": ("We're so grateful for your order! We're a family farm in Rogersville, Missouri, and every order "
+                       "helps support our family's small business. It truly means the world to us."),
+    "email_signoff": "With thanks from our family to yours,\nThe Gooseberry Bridge Farm family",
 }
 ORDER_ALERT_SPARE = 10   # a new-order email never uses the day's last 10 emails: customers' receipts come first
 LABEL_SIZES = {"PDF_4x6": "4×6 label printer", "PDF": "Plain paper (8.5×11)"}
@@ -535,13 +541,14 @@ def create_app():
     def housekeeping():
         db().execute("UPDATE shop_orders SET status='expired' WHERE status='pending' AND hold_expires < ?", (now().isoformat(),))
 
-    def send_email(to, subject, body, spare=0):
+    def send_email(to, subject, body, spare=0, html=""):
         """A copy on the shop's Emails page, and a real email while Settings > Email > Send shop emails for real is on.
-        spare: see farm_mail.deliver (the farm's own notices give way to customers' emails)."""
+        spare: see farm_mail.deliver (the farm's own notices give way to customers' emails). html: the formatted version,
+        sent along with the plain text (each email app shows the one it can)."""
         if not to:
             return
-        cur = db().execute("INSERT INTO outbox(booking_id, channel, recipient, subject, body, created_at) VALUES (NULL, 'email', ?, ?, ?, ?)",
-                           (to, subject, body, now().isoformat()))
+        cur = db().execute("""INSERT INTO outbox(booking_id, channel, recipient, subject, body, created_at, email_html)
+                              VALUES (NULL, 'email', ?, ?, ?, ?, ?)""", (to, subject, body, now().isoformat(), html or ""))
         farm_mail.deliver(db(), cur.lastrowid, "shop", spare=spare)  # records sent / waiting / not sent on the message
 
     def save_photo(data_url):
@@ -1198,37 +1205,104 @@ def create_app():
             db().execute("UPDATE shop_orders SET status='expired', hold_expires=NULL WHERE id=? AND status='pending'", (o["id"],))
         return {"received": True}
 
-    def email_order(o):
+    def email_frame(subject, preview):
+        """What every customer email's frame needs: the logo, links home, the farm's address, the sign-off."""
         s = settings()
-        lines = ["Hi {}! Thank you for your order.".format(o["name"]), ""]
+        shop_url = url_for("home", _external=True)
+        return {"subject": subject, "preview": preview, "shop_url": shop_url, "shop_host": request.host,
+                "logo_url": url_for("static", filename="email-logo.png", _external=True) + "?v=1",
+                "farm_email": farm_email(), "signoff": [x for x in (s.get("email_signoff") or "").split("\n") if x.strip()]}
+
+    def first_name(o):
+        return (o["name"] or "").strip().split(" ")[0] or "there"
+
+    def agreed_when(o):
+        try:
+            d = dt.datetime.fromisoformat(o["agreed_at"])
+        except (TypeError, ValueError):
+            return ""
+        return "{:%b} {}, {} at {}".format(d, d.day, d.year, clock(d.strftime("%H:%M")))
+
+    def email_order(o):
+        """The receipt (made friendlier Nov 29, 2026): a thank-you, the order, passes with their QR codes, pickup or
+        shipping, a sign-off, and the exact terms they agreed to. Sent as plain text and as a formatted email."""
+        s = settings()
+        subject = "Thank you for your order from {}".format(s["shop_name"])
+        thanks = [x.strip() for x in (s.get("receipt_thanks") or "").split("\n\n") if x.strip()]
+        code = fp.pretty_code(o["code"])
+        items = []
         for l in o["lines"]:
-            lines.append("{} × {}  {}".format(l["qty"], l["name"], money(l["unit_price"] * l["qty"])))
-            for a in answers_of(l):
-                lines.append("    {}: {}".format(a["q"], answer_text(a, True)))
-        lines.append("Total paid: {}".format(money(o["total"])))
-        if o["passes"]:
-            lines += ["", "Your pass{}: each one has a QR code to show at the farm.".format("es" if len(o["passes"]) > 1 else "")]
-            for p in o["passes"]:
-                who = " (for {})".format(p["gift_for"]) if p["gift_for"] else ""
-                lines.append("  {}{}: {}".format(p["title"], who, url_for("pass_page", code=p["code"], _external=True)))
-            for p in [x for x in o["passes"] if x["gift_for"]]:
-                lines += ["", "Giving it to {}? Print a gift card to put under the tree:".format(p["gift_for"]),
-                          "  " + url_for("pass_card", code=p["code"], _external=True)]
-            if playdate_settings().get("booking_hidden"):
-                lines += ["", "Playdate booking opens soon. When it does, pick a time on our booking page and enter your pass code at checkout:",
-                          "  " + booking_url()]
-            else:
-                lines += ["", "To book a playdate, pick a time on our booking page and enter your pass code at checkout:",
-                          "  " + booking_url()]
+            gifts = json.loads(l["gift_for"] or "[]") if l["kind"] == "pass" else []
+            items.append({"qty": l["qty"], "name": l["name"], "amount": money(l["unit_price"] * l["qty"]),
+                          "note": "; ".join(("A gift for " + g) if g else "For you" for g in gifts),
+                          "answers": [{"q": a["q"], "a": a.get("a", ""), "url": answer_text(a, True) if a.get("photo") else ""}
+                                      for a in answers_of(l)]})
+        passes = [{"title": p["title"], "gift_for": p["gift_for"], "code": fp.pretty_code(p["code"]),
+                   "url": url_for("pass_page", code=p["code"], _external=True), "qr": url_for("pass_qr", code=p["code"], _external=True),
+                   "card": url_for("pass_card", code=p["code"], _external=True)} for p in o["passes"]]
+        hidden = playdate_settings().get("booking_hidden")
+        booking_text = ("Playdate booking opens soon. When it does, pick a time on our booking page and enter your pass code at checkout."
+                        if hidden else "To book a playdate, pick a time on our booking page and enter your pass code at checkout.")
+        ship_to = []
         if any(l["fulfillment"] == "ship" for l in o["lines"]):
-            lines += ["", "We'll ship to: {}, {} {}, {} {}".format(o["ship_name"], o["ship_line1"], o["ship_line2"] or "", o["ship_city"],
-                                                                  o["ship_state"]).replace("  ", " ") + " " + (o["ship_zip"] or "")]
-        if any(l["fulfillment"] == "pickup" for l in o["lines"]) and not o.get("ready_on"):
-            lines += ["", s["pickup_note"]]
-        if due_text(o):
-            lines += [""] + due_text(o)
-        lines += ["", "Order {} · {}".format(fp.pretty_code(o["code"]), url_for("order", code=o["code"], _external=True))]
-        send_email(o["email"], "Your {} order".format(s["shop_name"]), "\n".join(lines))
+            ship_to = [x for x in (o["ship_name"], o["ship_line1"], o["ship_line2"],
+                                   "{}, {} {}".format(o["ship_city"] or "", o["ship_state"] or "", o["ship_zip"] or "").strip(" ,")) if x]
+        pickup_note = s["pickup_note"] if any(l["fulfillment"] == "pickup" for l in o["lines"]) and not o.get("ready_on") else ""
+        terms = [x for x in (o.get("agreed_terms") or "").split("\n\n") if x.strip()]
+        order_url = url_for("order", code=o["code"], _external=True)
+        frame = email_frame(subject, "Thank you for your order! Order {} · {}".format(code, money(o["total"])))
+
+        # Plain text: the same things, in the same order.
+        lines = ["Hi {}!".format(first_name(o)), ""] + sum(([t, ""] for t in thanks), [])
+        lines.append("YOUR ORDER  {}".format(code))
+        for it in items:
+            lines.append("  {} × {}  {}".format(it["qty"], it["name"], it["amount"]))
+            if it["note"]:
+                lines.append("      " + it["note"])
+            for a in it["answers"]:
+                lines.append("      {}: {}".format(a["q"], a["url"] or a["a"]))
+        if float(o["shipping"] or 0):
+            lines.append("Shipping: {}".format(money(o["shipping"])))
+        lines += ["Sales tax: {}".format(money(o["tax"])), "Total paid: {}".format(money(o["total"]))]
+        for d in due_text(o):
+            lines += ["", d]
+        if pickup_note:
+            lines += ["", pickup_note]
+        if ship_to:
+            lines += ["", "We'll ship to: " + ", ".join(ship_to)]
+        if passes:
+            lines += ["", "YOUR PASS{}  (show the QR code at the farm: on your phone is fine)".format("ES" if len(passes) > 1 else "")]
+            for p in passes:
+                lines.append("  {}{}  ·  code {}".format(p["title"], " (a gift for {})".format(p["gift_for"]) if p["gift_for"] else "", p["code"]))
+                lines.append("  " + p["url"])
+                if p["gift_for"]:
+                    lines.append("  Print a gift card for {}: {}".format(p["gift_for"], p["card"]))
+            lines += ["", booking_text, "  " + booking_url()]
+        lines += ["", "See your order anytime: " + order_url, ""]
+        lines += frame["signoff"]
+        lines += ["", "Questions? Just reply to this email."]
+        if terms:
+            lines += ["", "----", "TERMS YOU AGREED TO" + (" ({})".format(agreed_when(o)) if agreed_when(o) else "")]
+            for t in terms:
+                lines += ["", t]
+        html = render_template("email/receipt.html", first=first_name(o), thanks=thanks, code=code, items=items,
+                               shipping=money(o["shipping"]) if float(o["shipping"] or 0) else "", tax=money(o["tax"]),
+                               total=money(o["total"]), due=due_text(o), pickup_note=pickup_note, ship_to=ship_to, passes=passes,
+                               booking_text=booking_text,
+                               booking_link_text="Our booking page:", booking_url=booking_url(),
+                               booking_host=booking_url().split("//", 1)[-1], order_url=order_url, terms=terms,
+                               agreed_when=agreed_when(o), **frame)
+        send_email(o["email"], subject, "\n".join(lines), html=html)
+
+    def email_notice(o, subject, heading, paras, highlight=()):
+        """A short, friendly customer email (shipped, ready to pick up) in the same look as the receipt."""
+        frame = email_frame(subject, paras[0] if paras else heading)
+        order_url = url_for("order", code=o["code"], _external=True)
+        text = ["Hi {}!".format(first_name(o)), ""] + sum(([x, ""] for x in paras), [])
+        text += list(highlight) + ([""] if highlight else []) + ["Your order: " + order_url, ""] + frame["signoff"]
+        text += ["", "Questions? Just reply to this email."]
+        html = render_template("email/notice.html", heading=heading, paras=paras, highlight=list(highlight), order_url=order_url, **frame)
+        send_email(o["email"], subject, "\n".join(text), html=html)
 
     def order_alert_to():
         s = settings()
@@ -1318,6 +1392,25 @@ def create_app():
         return render_template("pass_print.html", p=p, credits=fp.credits(db(), p["id"]),
                                qr=qr_svg(url_for("pass_page", code=p["code"], _external=True)))
 
+    @app.get("/admin/receipt-sample")
+    @admin_required
+    def admin_receipt_sample():
+        """What a receipt email looks like with the current thank-you note and sign-off (made-up order; nothing is sent)."""
+        s = settings()
+        thanks = [x.strip() for x in (s.get("receipt_thanks") or "").split("\n\n") if x.strip()]
+        qr = "data:image/png;base64," + base64.b64encode(qr_png("https://example.com/sample")).decode() if qrcode else ""
+        frame = email_frame("Thank you for your order from " + s["shop_name"], "Sample receipt")
+        return render_template("email/receipt.html", first="Sarah", thanks=thanks, code="SAMP-LE12",
+                               items=[{"qty": 1, "name": "Farm Sampler Bundle", "amount": "$115", "note": "A gift for The Miller family", "answers": []},
+                                      {"qty": 1, "name": "Custom Painted Pet Ornament", "amount": "$45", "note": "",
+                                       "answers": [{"q": "A photo of your pet", "a": "Photo", "url": "#"}, {"q": "Your pet's name", "a": "Biscuit", "url": ""}]}],
+                               shipping="", tax="$10.36", total="$170.36",
+                               due=["Pick up: Sat, Dec 12, 9am–1pm at the {}.".format(s["market_name"])], pickup_note="", ship_to=[],
+                               passes=[{"title": "Farm Sampler Bundle", "gift_for": "The Miller family", "code": "SAMP-LE12", "url": "#", "qr": qr, "card": "#"}],
+                               booking_text="To book a playdate, pick a time on our booking page and enter your pass code at checkout.",
+                               booking_link_text="Our booking page:", booking_url="#", booking_host=request.host + "/book", order_url="#",
+                               terms=[x for x in s["terms"].split("\n\n") if x.strip()], agreed_when="Nov 29, 2026 at 2:14pm", **frame)
+
     @app.get("/admin/gift-card-sample")
     @admin_required
     def gift_card_sample():
@@ -1327,6 +1420,29 @@ def create_app():
         return render_template("gift_card.html", p=fake, sample=True,
                                credits=[{"qty": 2, "name": "Playdate"}], to="The Miller family", frm="Ann Buyer",
                                site=request.host + request.script_root, qr=qr_svg("https://example.com/sample"))
+
+    def qr_png(data, scale=8):
+        """The pass QR code as a PNG picture, for emails (Gmail and others won't show the pass page's SVG drawing).
+        Written out by hand (a grey-scale PNG is a few lines with zlib), so the server needs nothing extra installed."""
+        qr = qrcode.QRCode(border=2, box_size=1)
+        qr.add_data(data)
+        qr.make(fit=True)
+        matrix = qr.get_matrix()
+        size = len(matrix) * scale
+        raw = b"".join(b"\x00" + bytes(0 if matrix[y // scale][x // scale] else 255 for x in range(size)) for y in range(size))
+
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+    @app.get("/pass/<code>/qr.png")
+    def pass_qr(code):
+        p = pass_or_404(code)
+        if not qrcode:
+            abort(404)
+        return Response(qr_png(url_for("pass_page", code=p["code"], _external=True)), mimetype="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
 
     @app.get("/pass/<code>/card")
     def pass_card(code):
@@ -1808,10 +1924,15 @@ def create_app():
             market = any(l["fulfillment"] == "fmo" for l in o["lines"])
             where = ("is ready to pick up at the market: {}".format(o.get("pickup_when")) if market and o.get("pickup_when")
                      else "is ready to pick up at the farm")
-            send_email(o["email"], "Your {} order {}".format(settings()["shop_name"], "has shipped" if ships else "is ready"),
-                       "Hi {}! Your order {} {}.\n\n{}".format(o["name"], fp.pretty_code(o["code"]),
-                                                              "is on its way" if ships else where,
-                                                              url_for("order", code=o["code"], _external=True)))
+            code = fp.pretty_code(o["code"])
+            if ships:
+                email_notice(o, "Your {} order has shipped".format(settings()["shop_name"]), "Your order is on its way!",
+                             ["Good news: your order {} just left the farm and is headed your way. "
+                              "Thank you again for supporting our family's small farm.".format(code)])
+            else:
+                email_notice(o, "Your {} order is ready".format(settings()["shop_name"]), "Your order is ready!",
+                             ["Good news: your order {} {}.".format(code, where),
+                              "We can't wait to see you. Thank you again for supporting our family's small farm."])
         flash("Marked {}.".format("not done yet" if undo else "done"))
         return redirect(url_for("admin_order", code=o["code"]))
 
@@ -1986,13 +2107,14 @@ def create_app():
             if not o["fulfilled_at"] and not pickup_too:
                 con.execute("UPDATE shop_orders SET fulfilled_at=?, fulfilled_by=? WHERE id=?", (now().isoformat(), "label", o["id"]))
             if f.get("tell") == "1":
-                body = ["Hi {}! Your order {} is on its way.".format(o["name"].split(" ")[0], fp.pretty_code(o["code"])), ""]
+                track = []
                 if got["tracking"]:
-                    body.append("{} tracking number: {}".format(f.get("carrier") or "Tracking", got["tracking"]))
+                    track.append("{} tracking number: {}".format(f.get("carrier") or "Tracking", got["tracking"]))
                 if got["tracking_url"]:
-                    body.append(got["tracking_url"])
-                body += ["", "Your order: " + url_for("order", code=o["code"], _external=True)]
-                send_email(o["email"], "Your {} order has shipped".format(settings()["shop_name"]), "\n".join(body))
+                    track.append(got["tracking_url"])
+                email_notice(o, "Your {} order has shipped".format(settings()["shop_name"]), "Your order is on its way!",
+                             ["Good news: your order {} just left the farm and is headed your way. "
+                              "Thank you again for supporting our family's small farm.".format(fp.pretty_code(o["code"]))], track)
         finally:
             con.execute("UPDATE shop_orders SET label_claim='' WHERE id=? AND label_claim=?", (o["id"], mine))
         flash("Label bought{}. Tap Print label.".format(" (practice label: no real postage)" if farm_shippo.mode() == "test" else ""))
@@ -2288,6 +2410,10 @@ def create_app():
             return redirect(url_for("admin_settings") + "#email")
         save_setting("order_alerts", f.get("order_alerts") == "1")
         save_setting("order_alert_to", alert_to)
+        if "receipt_thanks" in f:
+            save_setting("receipt_thanks", f.get("receipt_thanks", "").strip()[:1500])
+        if "email_signoff" in f:
+            save_setting("email_signoff", f.get("email_signoff", "").strip()[:300])
         try:
             save_setting("email_daily_limit", max(0, min(100, int(f.get("email_daily_limit", "").strip() or farm_mail.DEFAULT_DAILY_LIMIT))))
         except ValueError:

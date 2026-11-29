@@ -226,7 +226,7 @@ check("old folded and flat card links open the one card", all(loc(guest.get("/sh
 check("an unknown card style is not found", guest.get("/shop/pass/{}/card/poster".format(P)).status_code == 404)
 check("pass page links the gift card", 'href="{}"'.format(CARD) in body(guest.get("/shop/pass/" + P)))
 mail = " ".join(x["body"] for x in q("SELECT body FROM outbox WHERE recipient='ann@example.com'"))
-check("receipt links the gift card for each gift pass", "Giving it to The Miller family? Print a gift card" in mail and CARD + "\n" in mail + "\n")
+check("receipt links the gift card for each gift pass", "Print a gift card for The Miller family: " in mail and CARD + "\n" in mail + "\n", mail[:1500])
 
 
 # Staci's own picture on the front (Nov 26, 2026)
@@ -1067,6 +1067,51 @@ if now_c.hour < 23:
     check("...but with orders closing the same night, today is still offered",
           today_c.isoformat() in re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', body(m3.get("/shop/checkout"))))
 c.post("/shop/admin/settings/market", data=market_form(market_cutoff_days="1", market_cutoff_time="08:00"))
+
+# ---------------------------------------------------------------- friendlier receipts (Nov 29, 2026)
+c.post("/shop/admin/settings/email", data={"order_alerts": "1", "email_daily_limit": "40",
+       "receipt_thanks": "Thank you for supporting our family's small farm!\n\nWe can't wait to see you.",
+       "email_signoff": "With love,\nThe Hill family"})
+hb = Client(wsgi.application)
+add_pass(hb, DUO)
+r = hb.post("/shop/checkout", data={"name": "Hana <b>Bold</b> Reed", "email": "hana@example.com", "agree": "on", "phone": "4175550120",
+                                    **owners(hb, ["Grandpa <Joe>"])})
+hcode = loc(r).rstrip("/").split("/")[-1]
+hb.post("/shop/pay/" + hcode, data={"card": "4242 4242 4242 4242"})
+em = q("SELECT * FROM outbox WHERE recipient='hana@example.com' ORDER BY id DESC")[0]
+ho = q("SELECT * FROM shop_orders WHERE code=?", hcode)[0]
+hp = q("SELECT code FROM shop_passes WHERE order_id=?", ho["id"])[0]["code"]
+html_ = em.get("email_html") or ""
+check("receipt subject thanks them", em["subject"].startswith("Thank you for your order from "), em["subject"])
+check("receipt goes as plain text and a formatted version", html_.startswith("<!doctype html>") and "Hi Hana!" in em["body"])
+check("formatted receipt: logo, thank-you by first name, the farm's own note, sign-off",
+      "/shop/static/email-logo.png?v=1" in html_ and "Thank you, Hana" in html_ and "supporting our family&#39;s small farm!" in html_
+      and "We can&#39;t wait to see you." in html_ and "With love,<br>The Hill family" in html_)
+check("plain text: the same note and sign-off", "Thank you for supporting our family's small farm!" in em["body"] and "With love,\nThe Hill family" in em["body"])
+check("formatted receipt: each pass with its QR picture, code, and buttons",
+      "/shop/pass/{}/qr.png".format(hp) in html_ and pretty_code_(hp) in html_ and "See your pass" in html_
+      and "Print a gift card" in html_ and "A gift for Grandpa &lt;Joe&gt;" in html_)
+check("what buyers typed can't change the email's layout", "<b>Bold</b>" not in html_ and "Grandpa <Joe>" not in html_)
+terms_saved = ho["agreed_terms"]
+first_para = terms_saved.split("\n\n")[0]
+check("terms they agreed to are in both versions, with when", "Terms you agreed to" in html_ and first_para.replace("'", "&#39;") in html_
+      and "TERMS YOU AGREED TO (" in em["body"] and first_para in em["body"], em["body"][-600:])
+pq = Client(wsgi.application).get("/shop/pass/{}/qr.png".format(hp))
+import struct as _st, zlib as _zl
+png = pq.data
+w_, h_ = _st.unpack(">II", png[16:24]) if len(png) > 24 else (0, 0)
+idat = png[png.find(b"IDAT") + 4:png.find(b"IEND") - 8] if b"IDAT" in png else b""
+check("the QR picture is a real PNG", pq.status_code == 200 and pq.mimetype == "image/png" and png[:8] == b"\x89PNG\r\n\x1a\n" and w_ == h_ > 100
+      and len(_zl.decompress(idat)) == h_ * (w_ + 1), (pq.status_code, w_, h_))
+check("no QR picture for a made-up pass", Client(wsgi.application).get("/shop/pass/ZZZZZZZZ/qr.png").status_code == 404)
+check("Settings: the thank-you note and sign-off can be edited", "name=\"receipt_thanks\"" in body(c.get("/shop/admin/settings")))
+sample = body(c.get("/shop/admin/receipt-sample"))
+check("a sample receipt shows the current wording", "Thank you, Sarah!" in sample and "The Hill family" in sample and "data:image/png;base64," in sample)
+check("the sample is staff-only", "/admin/login" in (loc(Client(wsgi.application).get("/shop/admin/receipt-sample")) or ""))
+c.post("/shop/admin/orders/{}/fulfilled".format(mcode), data={"tell": "1"})
+ready = q("SELECT * FROM outbox WHERE recipient='mia@example.com' ORDER BY id DESC")[0]
+check("'ready' email: friendly, formatted, with the market day", ready["subject"].endswith("is ready") and "Your order is ready!" in (ready.get("email_html") or "")
+      and "ready to pick up at the market" in ready["body"] and "With love,\nThe Hill family" in ready["body"], ready["body"])
 
 summary = {"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
            "total": len(results), "failures": failures}

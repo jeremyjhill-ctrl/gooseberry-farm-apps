@@ -177,6 +177,11 @@
   <label class="inline"><input type="checkbox" name="shop_emails" value="1" {{ 'checked' if SS.shop_emails }}>
     <span><b>Send shop emails for real</b>: order receipts with pass links. Off, they only show on the <a href="{{ url_for('admin_emails') }}">Emails</a> page.
     Playdate emails have their own switch.</span></label>
+  <label>Thank-you note at the top of every receipt <textarea name="receipt_thanks" rows="4" maxlength="1500">{{ SS.receipt_thanks }}</textarea></label>
+  <div class="muted">Leave a blank line between paragraphs. The receipt says "Thank you, (their first name)!" above it.</div>
+  <label>Sign-off at the end of customer emails <textarea name="email_signoff" rows="2" maxlength="300">{{ SS.email_signoff }}</textarea></label>
+  <div class="muted">Used on receipts and on the "shipped" and "ready" emails. Each line shows as its own line.
+    <a href="{{ url_for('admin_receipt_sample') }}" target="_blank">See a sample receipt</a></div>
   <label class="inline"><input type="checkbox" name="order_alerts" value="1" {{ 'checked' if SS.order_alerts }}>
     <span><b>Email us about each new order</b>: who bought what, the total, and whether it ships, is picked up or is a pass,
     with a link to the order. Sent along with the shop emails, so only while those are on.</span></label>
