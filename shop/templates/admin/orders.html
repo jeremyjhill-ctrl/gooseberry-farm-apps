@@ -2,7 +2,7 @@
 {% block title %}Orders{% endblock %}
 {% block body %}
 <div class="row between"><h1>Orders</h1><a class="btn ghost" href="{{ url_for('admin_orders_csv') }}">Download spreadsheet</a></div>
-<div class="row">{% for k, label in [('paid', 'Paid'), ('pending', 'In checkout'), ('expired', 'Timed out'), ('all', 'All')] %}<a class="pill {{ 'on' if status == k }}" href="{{ url_for('admin_orders', status=k) }}">{{ label }}</a>{% endfor %}
+<div class="row">{% for k, label in [('paid', 'Paid'), ('due', 'To make & hand over' ~ (' (' ~ due_count ~ ')' if due_count else '')), ('pending', 'In checkout'), ('expired', 'Timed out'), ('all', 'All')] %}<a class="pill {{ 'on' if status == k }}" href="{{ url_for('admin_orders', status=k) }}">{{ label }}</a>{% endfor %}
   {% if tests %}<a class="pill {{ 'on' if status == 'test' }}" href="{{ url_for('admin_orders', status='test') }}">Test orders ({{ tests }})</a>{% endif %}</div>
 {% if status == 'test' %}
 <section class="card">
@@ -13,16 +13,19 @@
       <button class="btn">Yes, delete the test orders</button></form></details>{% endif %}
 </section>
 {% endif %}
+{% if status == 'due' %}<div class="muted">Paid orders with a pickup or due day that aren't marked done yet, soonest first. Market pickups show the market day; the others show when they're due.</div>{% endif %}
 <section class="card scroll">
 <table>
   <tr><th>Order</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>To do</th></tr>
+  {% set day = namespace(last='') %}
   {% for o in orders %}
+  {% if status == 'due' and o.due != day.last %}{% set day.last = o.due %}<tr><td colspan="5" style="background:var(--soft, #EEF3EA)"><b>{{ o.due }}</b></td></tr>{% endif %}
   <tr>
     <td><a href="{{ url_for('admin_order', code=o.code) }}" class="code">{{ pretty_code(o.code) }}</a>{% if o.test %} <span class="tag amber">Test</span>{% endif %}<div class="muted">{{ (o.paid_at or o.created_at or '')[:16].replace('T', ' ') }}</div></td>
     <td><b>{{ o.name }}</b><div class="muted">{{ o.email }}</div></td>
-    <td>{% for l in o.lines %}{{ l.qty }} × {{ l.name }}{% for a in answers_of(l) %}<div class="muted" style="font-size:13px">{{ a.q }} {{ a.a }}</div>{% endfor %}<br>{% endfor %}</td>
+    <td>{% for l in o.lines %}{{ l.qty }} × {{ l.name }}{% for a in answers_of(l) %}<div class="muted" style="font-size:13px">{{ a.q }} {% if a.photo %}<a href="{{ url_for('custom_photo', name=a.photo) }}" target="_blank">see photo</a>{% else %}{{ a.a }}{% endif %}</div>{% endfor %}<br>{% endfor %}</td>
     <td class="num">{{ money(o.total) }}</td>
-    <td>{% if o.status != 'paid' %}<span class="tag grey">{{ o.status }}</span>{% elif o.needs and not o.fulfilled_at %}<span class="tag amber">{{ ' & '.join(o.needs)|replace('ship', 'Ship')|replace('pickup', 'Pick up') }}</span>{% elif o.needs %}<span class="tag">Done</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{% if o.status != 'paid' %}<span class="tag grey">{{ o.status }}</span>{% elif o.needs and not o.fulfilled_at %}<span class="tag amber">{{ ' & '.join(o.needs)|replace('ship', 'Ship')|replace('pickup', 'Pick up')|replace('fmo', 'Market pickup') }}</span>{% if o.due %}<div class="muted" style="font-size:13px">{{ 'Market ' if 'fmo' in o.needs else 'Due ' }}{{ o.due }}</div>{% endif %}{% elif o.needs %}<span class="tag">Done</span>{% else %}<span class="muted">—</span>{% endif %}</td>
   </tr>
   {% else %}<tr><td colspan="5" class="muted">No orders here.</td></tr>{% endfor %}
 </table>

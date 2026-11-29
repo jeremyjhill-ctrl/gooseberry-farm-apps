@@ -13,8 +13,10 @@
   <h2><span class="step">{{ n.step }}</span> Your information</h2>
   <label>Name <input type="text" name="name" autocomplete="name" value="{{ f.get('name', '') }}" required></label>
   <label>Email <input type="email" name="email" autocomplete="email" value="{{ f.get('email', '') }}" required>
-    <span class="muted" style="font-weight:600;font-size:14px">Your receipt{{ ' and passes' if passes }} go here.</span></label>
-  <label>Mobile phone <span class="muted" style="font-weight:600">(optional)</span> <input type="tel" name="phone" autocomplete="tel" value="{{ f.get('phone', '') }}"></label>
+    <span class="muted" style="font-weight:600;font-size:14px">Your receipt{{ ' and passes go' if passes else ' goes' }} here.</span></label>
+  {% set pickup_always = t.market_always or (lines|selectattr('product.methods', 'equalto', ['pickup'])|list) %}
+  <label>Mobile phone <span class="muted" style="font-weight:600" data-phone-note>{{ "(so we can text you when it's ready)" if pickup_always else '(optional)' }}</span>
+    <input type="tel" name="phone" autocomplete="tel" value="{{ f.get('phone', '') }}" {{ 'required' if pickup_always }}></label>
 
   {% if passes %}
   {% set n.step = n.step + 1 %}
@@ -35,12 +37,32 @@
   <p class="muted" style="margin:0;font-size:14px"><b>Passes are emailed to you (not to the person you're giving it to) right after you pay.</b> For a gift, print a gift card from your order page, or forward them the email.</p>
   {% endif %}
 
-  {% if t.choice %}
+  {% if t.choice or t.market_always %}
   {% set n.step = n.step + 1 %}
-  <h2><span class="step">{{ n.step }}</span> Shipping or pickup</h2>
+  <h2><span class="step">{{ n.step }}</span> {{ 'Shipping or pickup' if t.choice else 'Pickup day' }}</h2>
+  {% if t.choice %}
   <p class="muted" style="margin:0">For {{ choosers|join(', ') }}:</p>
-  <label class="inline"><input type="radio" name="how" value="ship" required {{ 'checked' if t.how == 'ship' }}> <span>Ship it to me (+{{ money(t.flat) }})</span></label>
-  <label class="inline"><input type="radio" name="how" value="pickup" required {{ 'checked' if t.how == 'pickup' }}> <span>I'll pick it up at the farm (free)</span></label>
+  {% for h in t.options %}
+  <label class="inline"><input type="radio" name="how" value="{{ h }}" required {{ 'checked' if t.how == h }} {{ 'disabled' if h == 'fmo' and not markets }}>
+    <span>{{ labels[h] }} {% if h == 'ship' %}(+{{ money(t.flat) }}){% else %}(free){% endif %}
+    {% if h == 'fmo' and not markets %}<span class="muted">: no market days open right now</span>{% endif %}</span></label>
+  {% endfor %}
+  {% endif %}
+  <div id="marketday" style="display:flex;flex-direction:column;gap:8px" {{ 'hidden' if not (t.market or t.market_always) }}>
+    <label>Which market day?{% if market_where %} <span class="muted" style="font-weight:600">({{ market_where }})</span>{% endif %}
+      <select name="market_date" {{ 'required' if t.market or t.market_always }}>
+        <option value="">Choose a day</option>
+        {% for x in markets %}<option value="{{ x.iso }}" {{ 'selected' if f.get('market_date') == x.iso }}>{{ x.label }}</option>{% endfor %}
+      </select></label>
+    {% if made %}<div class="muted" style="font-size:14px">Only days with time to make {{ 'it' if made|length == 1 else 'them' }} are shown.</div>{% endif %}
+  </div>
+  {% endif %}
+  {% if ready %}
+  <div class="note" style="font-size:15px" data-ready {{ 'hidden' if t.market or t.market_always }}>
+    {% for p in made %}<div><b>{{ p.name }}</b> is made to order and takes at least {{ p.lead_days }} day{{ '' if p.lead_days == 1 else 's' }}.</div>{% endfor %}
+    <div data-ready-ship {{ 'hidden' if t.how != 'ship' and not t.ship_always }}>It'll ship around <b>{{ short_day(ready) }}</b>.</div>
+    <div data-ready-pickup {{ 'hidden' if t.how == 'ship' or (t.ship_always and not t.choice) }}>It'll be ready around <b>{{ short_day(ready) }}</b>. We'll text you when it is.</div>
+  </div>
   {% endif %}
   {% if t.ships or t.choice %}
   <div id="shipto" style="display:flex;flex-direction:column;gap:12px" {{ 'hidden' if not t.ships }}>
@@ -67,7 +89,7 @@
     <div class="total"><span>Total</span><span>{{ money(x.total) }}</span></div>
   {% endmacro %}
   {% if t.choice %}
-    <div data-how-sum="" style="display:contents" {{ 'hidden' if t.how }}><div class="muted"><span>Shipping {{ money(t.flat) }}, or free if you pick it up at the farm. Choose above to see your total.</span><span></span></div></div>
+    <div data-how-sum="" style="display:contents" {{ 'hidden' if t.how }}><div class="muted"><span>Shipping {{ money(t.flat) }}, or free if you pick it up. Choose above to see your total.</span><span></span></div></div>
     {% for h, x in both_ways.items() %}<div data-how-sum="{{ h }}" style="display:contents" {{ 'hidden' if t.how != h }}>{{ tail(x) }}</div>{% endfor %}
   {% else %}{{ tail(t) }}{% endif %}
   {% if t.ships or t.choice %}<div class="muted" data-ship-only {{ 'hidden' if t.choice and not t.ships }}><span>Shipping out of Missouri? Tax comes off the shipped items once you enter your state.</span><span></span></div>{% endif %}
@@ -93,13 +115,24 @@
     show();
   });
   {% if t.choice %}
-  var shipAlways = {{ 'true' if t.ship_always else 'false' }};
+  var shipAlways = {{ 'true' if t.ship_always else 'false' }}, pickupAlways = {{ 'true' if pickup_always else 'false' }};
   function showHow() {
     var r = document.querySelector('input[name=how]:checked'), how = r ? r.value : '';
     document.querySelectorAll('[data-how-sum]').forEach(function (e) { e.hidden = e.getAttribute('data-how-sum') !== how; });
-    var ships = shipAlways || how === 'ship';
+    var ships = shipAlways || how === 'ship', market = how === 'fmo', pickup = pickupAlways || how === 'pickup' || market;
     document.getElementById('shipto').hidden = !ships;
     document.querySelectorAll('[data-ship-only]').forEach(function (e) { e.hidden = !ships; });
+    var md = document.getElementById('marketday');
+    if (md) { md.hidden = !market; md.querySelector('select').required = market; }
+    var phone = document.querySelector('input[name=phone]');
+    phone.required = pickup;
+    document.querySelector('[data-phone-note]').textContent = pickup ? "(so we can text you when it's ready)" : '(optional)';
+    var rd = document.querySelector('[data-ready]');
+    if (rd) {
+      rd.hidden = market || !how;
+      rd.querySelector('[data-ready-ship]').hidden = how !== 'ship';
+      rd.querySelector('[data-ready-pickup]').hidden = how !== 'pickup';
+    }
   }
   document.querySelectorAll('input[name=how]').forEach(function (r) { r.addEventListener('change', showHow); });
   showHow();

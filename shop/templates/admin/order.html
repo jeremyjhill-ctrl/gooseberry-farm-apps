@@ -9,11 +9,12 @@
   {% if o.pay_note %}<div class="warn" role="alert">{{ o.pay_note }}</div>{% endif %}
   {% if o.status == 'paid' %}<div class="muted">Paid by {{ {'stripe': 'card through Stripe', 'test_card': 'the test card (no real money)', 'free': 'nothing: it was free'}.get(o.method, o.method or '') }}{% if stripe_link %} · <a href="{{ stripe_link }}" target="_blank" rel="noopener">See it in Stripe</a> (refunds are done there){% endif %}</div>{% endif %}
   <div class="sum">
-    {% from '_answers.html' import show_answers %}{% for l in o.lines %}<div><span>{{ l.qty }} × {{ l.name }} <span class="muted">({{ {'ship': 'ship', 'pickup': 'pick up', 'pass': 'pass, electronic delivery', 'none': 'electronic delivery'}.get(l.fulfillment, '') }})</span>{{ show_answers(l) }}</span><span>{{ money(l.unit_price * l.qty) }}</span></div>{% endfor %}
+    {% from '_answers.html' import show_answers %}{% for l in o.lines %}<div><span>{{ l.qty }} × {{ l.name }} <span class="muted">({{ {'ship': 'ship', 'pickup': 'pick up at the farm', 'fmo': 'market pickup', 'pass': 'pass, electronic delivery', 'none': 'electronic delivery'}.get(l.fulfillment, '') }})</span>{{ show_answers(l) }}</span><span>{{ money(l.unit_price * l.qty) }}</span></div>{% endfor %}
     {% if o.shipping %}<div><span>Shipping</span><span>{{ money(o.shipping) }}</span></div>{% endif %}
     <div><span>Sales tax</span><span>{{ money(o.tax) }}</span></div>
     <div class="total"><span>Total</span><span>{{ money(o.total) }}</span></div>
   </div>
+  {% for d in due_text(o) %}<div class="note"><b>{{ d }}</b></div>{% endfor %}
   {% if o.ship_line1 %}<div class="note"><b>Ship to</b><br>{{ o.ship_name }}<br>{{ o.ship_line1 }}{% if o.ship_line2 %}<br>{{ o.ship_line2 }}{% endif %}<br>{{ o.ship_city }}, {{ o.ship_state }} {{ o.ship_zip }}</div>{% endif %}
   {% if o.status == 'paid' and o.ship_line1 and o.lines|selectattr('fulfillment', 'equalto', 'ship')|list %}
   <div class="labels" id="labels">
@@ -42,7 +43,7 @@
   .labelrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
   .labelrow.voided{opacity:.6}.void summary{list-style:none;cursor:pointer}.void[open]{flex-basis:100%}</style>
   {% endif %}
-  {% if o.status == 'paid' and o.lines|selectattr('fulfillment', 'in', ['ship', 'pickup'])|list %}
+  {% if o.status == 'paid' and o.lines|selectattr('fulfillment', 'in', ['ship', 'pickup', 'fmo'])|list %}
   <form method="post" action="{{ url_for('admin_order_fulfilled', code=o.code) }}" class="row">
     {% if o.fulfilled_at %}<span class="tag">Done {{ o.fulfilled_at[:10] }}</span><input type="hidden" name="undo" value="1"><button class="linkbtn">Not done yet</button>
     {% else %}<label class="inline"><input type="checkbox" name="tell" value="1" checked> <span>Email them</span></label><button class="btn">Mark {{ 'shipped' if o.ship_line1 else 'picked up / ready' }}</button>{% endif %}

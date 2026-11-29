@@ -206,6 +206,14 @@ def ensure_schema(con):
     add_column(con, "shop_products", "ship_profile_id", "INTEGER")
     # Test orders, added Nov 21, 2026: orders placed before the shop takes real money (test card or Stripe's sandbox).
     add_column(con, "shop_orders", "test", "INTEGER DEFAULT 0")
+    # Made-to-order items and market pickup, added Nov 29, 2026: a product can be picked up at the Farmers Market of
+    # the Ozarks, can take days to make, and can have a most-per-week; an order keeps the day it's due (the market
+    # date picked, or the first week with room) and, for the market, the day and hours in words.
+    add_column(con, "shop_products", "fmo", "INTEGER DEFAULT 0")
+    add_column(con, "shop_products", "lead_days", "INTEGER DEFAULT 0")
+    add_column(con, "shop_products", "week_cap", "INTEGER")
+    add_column(con, "shop_orders", "ready_on", "TEXT DEFAULT ''")
+    add_column(con, "shop_orders", "pickup_when", "TEXT DEFAULT ''")
     import farm_mail
     farm_mail.ensure_schema(con, add_column)  # email status on Admin > Messages (added Nov 21, 2026)
     if not con.execute("SELECT 1 FROM shop_settings WHERE key='seeded'").fetchone():

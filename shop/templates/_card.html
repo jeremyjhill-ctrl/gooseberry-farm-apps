@@ -16,9 +16,11 @@
       {% elif p.one_of_a_kind %}<span class="tag unique">One of a kind</span>
       {% elif p.left is not none and p.left <= 10 %}<span class="tag amber">Only {{ p.left }} left</span>{% endif %}
       {% if p.kind == 'pass' and p.season_label %}<span class="tag">{{ p.season_label }}</span>{% endif %}
-      {% if p.kind == 'pass' or p.fulfillment == 'none' %}<span class="tag">Electronic delivery</span>{% endif %}
-      {% if p.fulfillment in ('ship', 'both') %}<span class="tag">Shipping available</span>{% endif %}
-      {% if p.fulfillment in ('pickup', 'both') %}<span class="tag">Farm pickup</span>{% endif %}
+      {% if p.kind == 'pass' or not p.methods %}<span class="tag">Electronic delivery</span>{% endif %}
+      {% if 'ship' in p.methods %}<span class="tag">Shipping available</span>{% endif %}
+      {% if 'pickup' in p.methods %}<span class="tag">Farm pickup</span>{% endif %}
+      {% if 'fmo' in p.methods %}<span class="tag">Market pickup</span>{% endif %}
+      {% if p.lead_days or p.week_cap %}<span class="tag">Made to order</span>{% endif %}
     </div>
   </div>
 </a>

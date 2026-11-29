@@ -89,6 +89,53 @@
   <label style="max-width:340px">Labels print on <select name="label_size">{% for k, v in label_sizes.items() %}<option value="{{ k }}" {{ 'selected' if SS.label_size == k }}>{{ v }}</option>{% endfor %}</select></label>
   <button class="btn">Save label settings</button>
 </form>
+<form method="post" action="{{ url_for('admin_settings_market') }}" class="card" id="market">
+  <h2>Market pickup</h2>
+  <div class="muted">For products with "Can be picked up at the {{ SS.market_name }}" ticked. Buyers choose one of these days at checkout. Days that
+    are switched off, already closed, too soon for something made to order, or full for the week don't show.</div>
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+    <label>Market name <input type="text" name="market_name" maxlength="80" value="{{ SS.market_name }}"></label>
+    <label>Where to find us there <span class="muted" style="font-weight:600">(optional)</span> <input type="text" name="market_where" maxlength="200" value="{{ SS.market_where }}" placeholder="e.g. Our booth is by the coffee truck"></label>
+  </div>
+  <div class="row" style="gap:8px;align-items:end">
+    <label style="max-width:150px">Orders close <input type="number" name="market_cutoff_days" min="0" max="14" step="1" value="{{ SS.market_cutoff_days }}"></label>
+    <span style="padding-bottom:12px">day(s) before each market day, at</span>
+    <label style="max-width:150px"><input type="time" name="market_cutoff_time" value="{{ SS.market_cutoff_time }}" aria-label="Orders close at this time"></label>
+  </div>
+  <div class="muted">For example, 1 day at 8:00am: Saturday's orders close Friday at 8am, and a Wednesday holiday market's close Tuesday at 8am.</div>
+  <b style="font-size:14px">Market days</b>
+  {% if market_upcoming %}
+  <style>.mdays td,.mdays th{padding:6px 4px;vertical-align:top}.mdays input[type=time]{width:104px;padding:6px 4px;font-size:14px}
+    .mdays .dayname{white-space:nowrap}.mdays td.c,.mdays th.c{text-align:center}</style>
+  <div class="scroll"><table class="mdays">
+    <tr><th>Day</th><th>From</th><th>To</th><th class="c">Open</th><th class="c">Orders</th><th class="c">Remove</th></tr>
+    {% for x in market_upcoming %}
+    <tr><td><input type="hidden" name="d_date_{{ loop.index0 }}" value="{{ x.iso }}"><b class="dayname">{{ short_day(x.date) }}</b>
+        <div class="muted" style="font-size:12px">{{ 'Closed ' if x.closed else 'Closes ' }}<span class="dayname">{{ nice_close(x.closes) }}</span></div></td>
+      <td><input type="time" name="d_start_{{ loop.index0 }}" value="{{ x.start }}" style="width:120px"></td>
+      <td><input type="time" name="d_end_{{ loop.index0 }}" value="{{ x.end }}" style="width:120px"></td>
+      <td class="c"><input type="checkbox" name="d_open_{{ loop.index0 }}" value="1" {{ 'checked' if not x.off }} aria-label="Open for pickups on {{ short_day(x.date) }}"></td>
+      <td class="c">{{ x.orders }}</td>
+      <td class="c"><input type="checkbox" name="d_remove_{{ loop.index0 }}" value="1" {{ 'disabled' if x.orders }} aria-label="Remove {{ short_day(x.date) }}"
+           title="{{ 'Has orders: switch it off instead' if x.orders }}"></td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="muted">No market days yet. Add some below.</div>{% endif %}
+  <div class="card" style="padding:12px;gap:8px">
+    <b style="font-size:14px">Add market days</b>
+    <div class="row" style="gap:8px;align-items:end">
+      <label style="max-width:150px">From <input type="time" name="new_start" value="{{ MARKET_HOURS[0] }}"></label>
+      <label style="max-width:150px">To <input type="time" name="new_end" value="{{ MARKET_HOURS[1] }}"></label>
+    </div>
+    <div class="row" style="gap:8px;align-items:end">
+      <label style="max-width:220px">One day <input type="date" name="new_date"></label>
+      <span class="muted" style="padding-bottom:12px">and/or</span>
+      <label style="max-width:260px">Every Saturday through <input type="date" name="saturdays_until"></label>
+    </div>
+    <div class="muted">A Wednesday holiday market? Add it as one day with its own hours.</div>
+  </div>
+  <button class="btn">Save market pickup</button>
+</form>
 <form method="post" action="{{ url_for('admin_settings_gift_card') }}" class="card" id="giftcard">
   <h2>Gift card picture</h2>
   <div class="muted">The picture on the front of the printable gift cards buyers can print for gift passes. A square photo with the animal in the middle works best, since the edges are trimmed to fit. Bright, simple photos print best on home printers.</div>

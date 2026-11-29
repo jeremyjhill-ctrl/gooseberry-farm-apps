@@ -16,17 +16,39 @@
     {% for para in (p.description or '').split('\n\n') if para %}<p style="margin:0">{{ para }}</p>{% endfor %}
     {% if p.kind == 'pass' %}<p class="muted" style="margin:0">{{ p.season_label }}{% if p.valid_until %} · credits work through {{ nice_day(p.valid_until) }}{% endif %}.</p>
     <p class="muted" style="margin:0"><b>Electronic delivery.</b> Your pass is emailed right after you pay, with a QR code to show at the farm and a code to book playdates online. Buying it as a gift? Choose “Someone else” at checkout, and afterward you can print a gift card to put under the tree.</p>
-    {% elif p.fulfillment == 'ship' %}<p class="muted" style="margin:0">Ships to you: {{ money(p.ship_charge) }} shipping{% if SS.ship_extra_item %}, plus {{ money(SS.ship_extra_item) }} for each extra item in the same order{% endif %}.{% if SS.free_ship_over %} Free shipping on {{ money(SS.free_ship_over) }} or more.{% endif %}</p>
-    {% elif p.fulfillment == 'pickup' %}<p class="muted" style="margin:0">Pick up at the farm.</p>
-    {% elif p.fulfillment == 'none' %}<p class="muted" style="margin:0"><b>Electronic delivery.</b> Nothing to ship or pick up: the details come in your order email.</p>
-    {% elif p.fulfillment == 'both' %}<p class="muted" style="margin:0">We can ship it to you ({{ money(p.ship_charge) }} shipping{% if SS.free_ship_over %}, free on {{ money(SS.free_ship_over) }} or more{% endif %}), or pick it up at the farm for free. You choose at checkout.</p>{% endif %}
+    {% elif not p.methods %}<p class="muted" style="margin:0"><b>Electronic delivery.</b> Nothing to ship or pick up: the details come in your order email.</p>
+    {% elif p.methods == ['ship'] %}<p class="muted" style="margin:0">Ships to you: {{ money(p.ship_charge) }} shipping{% if SS.ship_extra_item %}, plus {{ money(SS.ship_extra_item) }} for each extra item in the same order{% endif %}.{% if SS.free_ship_over %} Free shipping on {{ money(SS.free_ship_over) }} or more.{% endif %}</p>
+    {% elif p.methods == ['pickup'] %}<p class="muted" style="margin:0">Pick up at the farm.</p>
+    {% elif p.methods == ['ship', 'pickup'] %}<p class="muted" style="margin:0">We can ship it to you ({{ money(p.ship_charge) }} shipping{% if SS.free_ship_over %}, free on {{ money(SS.free_ship_over) }} or more{% endif %}), or pick it up at the farm for free. You choose at checkout.</p>
+    {% else %}
+    {% set ways = [] %}
+    {% if 'ship' in p.methods %}{% set _ = ways.append('shipped to you (' ~ money(p.ship_charge) ~ ' shipping' ~ (', free on ' ~ money(SS.free_ship_over) ~ ' or more' if SS.free_ship_over else '') ~ ')') %}{% endif %}
+    {% if 'pickup' in p.methods %}{% set _ = ways.append('picked up at the farm') %}{% endif %}
+    {% if 'fmo' in p.methods %}{% set _ = ways.append('picked up at the ' ~ SS.market_name ~ ' on a market day you choose') %}{% endif %}
+    <p class="muted" style="margin:0">{% if ways|length == 1 %}{{ ways[0][0]|upper }}{{ ways[0][1:] }}.{% else %}It can be {{ ways[:-1]|join(', ') }} or {{ ways[-1] }}, for free if you pick it up. You choose at checkout.{% endif %}</p>
+    {% endif %}
+    {% if p.methods %}
+    {% if p.lead_days or p.week_cap %}<div class="note" style="font-size:15px"><b>Made to order.</b>
+      {% if p.lead_days %}Allow at least {{ p.lead_days }} day{{ '' if p.lead_days == 1 else 's' }} for us to make it.{% endif %}
+      {% if p.week_cap %}We only make a few each week, so pickup days fill up: you'll see the days that still have room at checkout.{% endif %}</div>{% endif %}
+    {% endif %}
     {% if p.buyable %}
-    <form method="post" action="{{ url_for('cart_add') }}" style="display:flex;flex-direction:column;gap:12px">
+    <form method="post" action="{{ url_for('cart_add') }}" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:12px">
       <input type="hidden" name="product_id" value="{{ p.id }}">
       {% for q in questions(p) %}
+      {% if q.photo %}
+      <div class="photoq" data-photo-q="{{ loop.index0 }}" style="display:flex;flex-direction:column;gap:6px">
+        <label><span>{{ q.label }}{% if not q.required %} <span class="muted" style="font-weight:600">(optional)</span>{% endif %}</span>
+          <input type="file" name="file_{{ loop.index0 }}" accept="image/*" {{ 'required' if q.required }}></label>
+        <input type="hidden" name="photo_{{ loop.index0 }}">
+        <img data-preview alt="Your photo" hidden style="max-width:220px;max-height:220px;border-radius:10px;object-fit:contain;background:#fff">
+        <div class="muted" style="font-size:14px" data-photo-note>A clear, well-lit photo works best. Only you and the farm can see it.</div>
+      </div>
+      {% else %}
       <label><span>{{ q.label }}{% if not q.required %} <span class="muted" style="font-weight:600">(optional)</span>{% endif %}</span>
         {% if q.long %}<textarea name="answer_{{ loop.index0 }}" rows="3" maxlength="500" {{ 'required' if q.required }}></textarea>
         {% else %}<input type="text" name="answer_{{ loop.index0 }}" maxlength="500" {{ 'required' if q.required }}>{% endif %}</label>
+      {% endif %}
       {% endfor %}
       {% if p.kind == 'pass' %}
       <button class="btn">Add to cart</button>
@@ -49,4 +71,45 @@
     {% else %}<div class="warn">Not available right now.</div>{% endif %}
   </div>
 </section>
+{% if questions(p)|selectattr('photo')|list %}
+<script>
+// The buyer's reference photo: kept sharp enough to paint from (up to 3000 px on the long side, high quality), but
+// shrunk on the phone first so a 12-megapixel original doesn't crawl up a market-day connection.
+(function () {
+  var MAX = 3000, QUALITY = 0.92;
+  document.querySelectorAll('[data-photo-q]').forEach(function (box) {
+    var file = box.querySelector('input[type=file]'), hidden = box.querySelector('input[type=hidden]'),
+        preview = box.querySelector('[data-preview]'), note = box.querySelector('[data-photo-note]');
+    file.addEventListener('change', function () {
+      hidden.value = '';
+      var f = file.files && file.files[0];
+      if (!f) { preview.hidden = true; return; }
+      var url = URL.createObjectURL(f), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, MAX / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        try { hidden.value = c.toDataURL('image/jpeg', QUALITY); } catch (e) { hidden.value = ''; }
+        preview.src = url; preview.hidden = false;
+        note.textContent = 'Got it (' + c.width + ' × ' + c.height + '). Tap the box again to choose a different photo.';
+      };
+      img.onerror = function () { note.textContent = "That photo couldn't be read here, but we'll try sending it as it is."; };
+      img.src = url;
+    });
+  });
+  // Send the shrunk copy instead of the original file (the original stays as a fallback if shrinking didn't work).
+  var form = document.querySelector('[data-photo-q]').closest('form');
+  form.addEventListener('submit', function () {
+    form.querySelectorAll('[data-photo-q]').forEach(function (box) {
+      var file = box.querySelector('input[type=file]'), hidden = box.querySelector('input[type=hidden]');
+      if (hidden.value) { file.disabled = true; }
+    });
+  });
+  window.addEventListener('pageshow', function () {
+    form.querySelectorAll('input[type=file]').forEach(function (f) { f.disabled = false; });
+  });
+})();
+</script>
+{% endif %}
 {% endblock %}

@@ -33,7 +33,14 @@
     <b style="font-size:14px">How it gets to them</b>
     <label class="inline"><input type="checkbox" name="can_ship" value="1" {{ 'checked' if p.fulfillment in ('ship', 'both') }}> <span>Can be shipped (adds the flat shipping charge)</span></label>
     <label class="inline"><input type="checkbox" name="can_pickup" value="1" {{ 'checked' if p.fulfillment in ('pickup', 'both') }}> <span>Can be picked up at the farm</span></label>
-    <div class="muted">Tick both and the buyer chooses at checkout. Tick neither for <b>electronic delivery</b> (nothing to ship or pick up; the buyer just gets the order email).</div>
+    <label class="inline"><input type="checkbox" name="fmo" value="1" {{ 'checked' if p.fmo }}> <span>Can be picked up at the {{ SS.market_name }} <span class="muted">(the buyer picks a market day; set the days in Settings &gt; Market pickup)</span></span></label>
+    <div class="muted">Tick more than one and the buyer chooses at checkout. Tick none for <b>electronic delivery</b> (nothing to ship or pick up; the buyer just gets the order email).</div>
+    <b style="font-size:14px;margin-top:6px">Made to order</b>
+    <div class="grid" style="grid-template-columns:repeat(2,minmax(0,220px));gap:8px">
+      <label>Takes at least (days) <input type="number" name="lead_days" min="0" max="365" step="1" inputmode="numeric" value="{{ p.lead_days or '' }}" placeholder="0"></label>
+      <label>Most per week <input type="number" name="week_cap" min="1" step="1" inputmode="numeric" value="{{ p.week_cap or '' }}" placeholder="No limit"></label>
+    </div>
+    <div class="muted">For things made after they're ordered (a painted ornament, an embroidered hat). Buyers can only choose market days at least that many days out, and only weeks that still have room. Shipping and farm pickup orders are given the first week with room and told about when it'll be ready. Leave both blank for things already made.</div>
     {% set w = p.ship_weight_oz or 0 %}{% set bx = (p.ship_box or '').split('x') %}
     <div class="shipsize" style="display:flex;flex-direction:column;gap:6px">
       <label style="max-width:420px">Shipping profile <select name="ship_profile_id">
@@ -78,15 +85,16 @@
   <div style="display:flex;flex-direction:column;gap:10px">
     <b style="font-size:14px">Questions for the buyer</b>
     <div class="muted">Optional. Each question shows a box on the product page above Add to cart, for example
-      <i>How would you like it inscribed?</i> Their answers appear on the order, the receipt email and the orders spreadsheet.</div>
+      <i>How would you like it inscribed?</i>, or a photo upload (<i>A photo of your pet</i>). Their answers and photos appear on the order, the receipt email and the orders spreadsheet.</div>
     {% set qs = questions(p) %}
     {% for i in range(3) %}{% set q = qs[i] if i < qs|length else {} %}
     <div class="card" style="padding:12px;gap:8px">
       <label>Question {{ i + 1 }} <input type="text" name="q_label_{{ i }}" maxlength="200" value="{{ q.label or '' }}"
         placeholder="{{ 'How would you like it inscribed?' if i == 0 else 'Leave blank for no question' }}"></label>
       <div class="row">
-        <label class="inline"><input type="radio" name="q_long_{{ i }}" value="0" {{ 'checked' if not q.long }}> <span>One line</span></label>
+        <label class="inline"><input type="radio" name="q_long_{{ i }}" value="0" {{ 'checked' if not q.long and not q.photo }}> <span>One line</span></label>
         <label class="inline"><input type="radio" name="q_long_{{ i }}" value="1" {{ 'checked' if q.long }}> <span>A bigger box (a few sentences)</span></label>
+        <label class="inline"><input type="radio" name="q_long_{{ i }}" value="photo" {{ 'checked' if q.photo }}> <span>A photo (say, of the pet to paint)</span></label>
         <label class="inline"><input type="checkbox" name="q_req_{{ i }}" value="1" {{ 'checked' if q.required }}> <span>They must answer</span></label>
       </div>
     </div>

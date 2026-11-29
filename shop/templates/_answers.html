@@ -1,3 +1,5 @@
 {% macro show_answers(l) -%}
-{%- for a in answers_of(l) %}<div class="muted answer" style="white-space:pre-wrap;font-size:14px"><b>{{ a.q }}</b> {{ a.a }}</div>{% endfor -%}
+{%- for a in answers_of(l) %}<div class="muted answer" style="white-space:pre-wrap;font-size:14px"><b>{{ a.q }}</b> {% if a.photo -%}
+<a href="{{ url_for('custom_photo', name=a.photo) }}" target="_blank" rel="noopener" style="display:inline-block;vertical-align:top"><img src="{{ url_for('custom_photo', name=a.photo) }}" alt="Your photo" style="max-width:120px;max-height:120px;border-radius:8px;display:block"></a>
+{%- else %}{{ a.a }}{% endif %}</div>{% endfor -%}
 {%- endmacro %}

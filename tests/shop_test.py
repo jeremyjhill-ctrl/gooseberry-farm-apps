@@ -182,10 +182,10 @@ check("checkout is one order form: buyer, who the pass is for, shipping, order, 
 check("checkout asks for the gift name exactly as it should appear", "Type it exactly as it should appear on the pass and gift card" in body(r))
 check("checkout says passes go to the buyer, not the gift recipient", "emailed to you (not to the person you" in body(r))
 check("neither Me nor Someone else is picked for you", not re.search(r'name="owner_[^"]+" value="(me|gift)" required checked', body(r)))
-r = guest.post("/shop/checkout", data={"name": "Ann Buyer", "email": "ann@example.com"})
+r = guest.post("/shop/checkout", data={"phone": "4175550100", "name": "Ann Buyer", "email": "ann@example.com"})
 check("terms, address and who the pass is for are required", "agree to the terms" in body(r) and "shipping address" in body(r)
       and "choose who the Spring Family Pass is for" in body(r))
-r = guest.post("/shop/checkout", data={"name": "Ann Buyer", "email": "ann@example.com", "agree": "on",
+r = guest.post("/shop/checkout", data={"phone": "4175550100", "name": "Ann Buyer", "email": "ann@example.com", "agree": "on",
                                        **owners(guest, ["The Miller family"]),
                                        "ship_line1": "1 Main St", "ship_city": "Topeka", "ship_state": "ks", "ship_zip": "66601"})
 check("order created", "/shop/pay/" in loc(r), loc(r))
@@ -269,12 +269,12 @@ add_pass(duo, DUO)
 h = body(duo.get("/shop/cart"))
 keys = re.findall(r'name="qty_({}:[0-9a-f]{{8}})"'.format(DUO), h)
 check("each pass is its own cart line with a Remove button", len(keys) == 2 and h.count(">Remove</button>") == 2, keys)
-r = duo.post("/shop/checkout", data={"name": "Dee Duo", "email": "dee@example.com", "agree": "on",
+r = duo.post("/shop/checkout", data={"phone": "4175550100", "name": "Dee Duo", "email": "dee@example.com", "agree": "on",
                                      "owner_" + keys[0]: "gift", "gift_" + keys[0]: "",
                                      "owner_" + keys[1]: "gift", "gift_" + keys[1]: "Uncle Ray"})
 check("a gift left without a name at checkout is caught", "name of the person getting" in body(r) and "/shop/pay/" not in loc(r))
 check("two of the same pass: its terms show once", body(r).count("Duo pass: Good in 2027") == 1, body(r).count("Duo pass: Good in 2027"))
-r = duo.post("/shop/checkout", data={"name": "Dee Duo", "email": "dee@example.com", "agree": "on",
+r = duo.post("/shop/checkout", data={"phone": "4175550100", "name": "Dee Duo", "email": "dee@example.com", "agree": "on",
                                      "owner_" + keys[0]: "me", "gift_" + keys[0]: "",
                                      "owner_" + keys[1]: "gift", "gift_" + keys[1]: "Uncle Ray"})
 dcode = loc(r).rstrip("/").split("/")[-1]
@@ -319,9 +319,12 @@ g3.post("/shop/cart/add", data={"product_id": signed["id"], "qty": 1})
 check("cart explains the choice", "or free if you pick it up" in body(g3.get("/shop/cart")))
 r = g3.get("/shop/checkout")
 check("checkout asks ship or pick up", 'name="how" value="ship"' in body(r) and 'name="how" value="pickup"' in body(r) and 'id="shipto"' in body(r))
-r = g3.post("/shop/checkout", data={"name": "Pat Pickup", "email": "pat@example.com", "agree": "on"})
-check("the choice is required", "shipped or pick it up" in body(r))
+r = g3.post("/shop/checkout", data={"phone": "4175550100", "name": "Pat Pickup", "email": "pat@example.com", "agree": "on"})
+check("the choice is required", "how you&#39;d like to get your order" in body(r), body(r)[:500])
 r = g3.post("/shop/checkout", data={"name": "Pat Pickup", "email": "pat@example.com", "agree": "on", "how": "pickup", "ship_line1": "half typed"})
+check("picking up needs a mobile number (we text when it's ready)", "/shop/pay/" not in loc(r) and "text you when it" in body(r), body(r)[:300])
+r = g3.post("/shop/checkout", data={"name": "Pat Pickup", "email": "pat@example.com", "phone": "417-555-0144", "agree": "on", "how": "pickup",
+                                    "ship_line1": "half typed"})
 check("pickup order needs no address", "/shop/pay/" in loc(r), body(r)[:300])
 po = q("SELECT * FROM shop_orders WHERE code=?", loc(r).rstrip("/").split("/")[-1])[0]
 check("pickup: no shipping, Missouri tax, no address kept", po["shipping"] == 0 and po["tax"] == round(35 * rate / 100, 2) and not po["ship_line1"], po)
@@ -329,9 +332,9 @@ check("pickup: line marked pick up", q("SELECT fulfillment FROM shop_order_lines
 g3.post("/shop/pay/" + po["code"], data={"card": "4242 4242 4242 4242"})
 g4 = Client(wsgi.application)
 g4.post("/shop/cart/add", data={"product_id": signed["id"], "qty": 1})
-r = g4.post("/shop/checkout", data={"name": "Sam Ship", "email": "sam@example.com", "agree": "on", "how": "ship"})
+r = g4.post("/shop/checkout", data={"phone": "4175550100", "name": "Sam Ship", "email": "sam@example.com", "agree": "on", "how": "ship"})
 check("ship choice needs the address", "shipping address" in body(r) and 'value="ship" required checked' in body(r))
-r = g4.post("/shop/checkout", data={"name": "Sam Ship", "email": "sam@example.com", "agree": "on", "how": "ship",
+r = g4.post("/shop/checkout", data={"phone": "4175550100", "name": "Sam Ship", "email": "sam@example.com", "agree": "on", "how": "ship",
                                     "ship_line1": "2 Elm", "ship_city": "Tulsa", "ship_state": "OK", "ship_zip": "74101"})
 so = q("SELECT * FROM shop_orders WHERE code=?", loc(r).rstrip("/").split("/")[-1])[0]
 check("ship: flat shipping, no tax out of state", so["shipping"] == 6 and so["tax"] == 0 and so["ship_state"] == "OK", so)
@@ -363,7 +366,7 @@ r = g5.post("/shop/cart/add", data={"product_id": ib["id"], "qty": 1, "answer_0"
 check("per-order limit counts every line of the item", "as many Inscribed book" in body(g5.get(loc(r))) and "To Lee" not in body(g5.get("/shop/cart")))
 g5.post("/shop/cart/add", data={"product_id": ib["id"], "qty": 1, "answer_0": "To Pat", "answer_1": "It's a gift"})
 check("same answers add to the same line", body(g5.get("/shop/cart")).count("To Pat") == 1)
-r = g5.post("/shop/checkout", data={"name": "Ann Answers", "email": "ann@example.com", "agree": "on"})
+r = g5.post("/shop/checkout", data={"phone": "4175550100", "name": "Ann Answers", "email": "ann@example.com", "agree": "on"})
 oc = loc(r).rstrip("/").split("/")[-1]
 ol = q("SELECT l.* FROM shop_order_lines l JOIN shop_orders o ON o.id=l.order_id WHERE o.code=? ORDER BY l.id", oc)
 by_qty = {x["qty"]: json.loads(x["answers"]) for x in ol}
@@ -402,7 +405,7 @@ h = body(g6.get("/shop/cart"))
 check("can only put one in the cart", '<option value="1" selected>1</option>' in h and '<option value="2"' not in h)
 g6.post("/shop/cart/update", data={"qty_{}".format(hat["id"]): "4"})
 check("cart can't be bumped past one", "<option value=\"1\" selected>1</option>" in body(g6.get("/shop/cart")))
-r = g6.post("/shop/checkout", data={"name": "Hat Fan", "email": "hat@example.com", "agree": "on"})
+r = g6.post("/shop/checkout", data={"phone": "4175550100", "name": "Hat Fan", "email": "hat@example.com", "agree": "on"})
 g6.post("/shop/pay/" + loc(r).rstrip("/").split("/")[-1], data={"card": "4242 4242 4242 4242"})
 h = body(guest.get("/shop/"))
 card = h[h.find("Embroidered hat") - 1500:h.find("Embroidered hat") + 800]
@@ -599,7 +602,7 @@ check("with the shop hidden too, the booking message has no button at all", "Vis
 c.post("/shop/admin/visibility", data={"which": "shop", "hidden": "0"})
 bea = Client(wsgi.application)
 add_pass(bea, bundle["id"])
-r = bea.post("/shop/checkout", data={"name": "Bea Buyer", "email": "bea@example.com", "agree": "on", **owners(bea)})
+r = bea.post("/shop/checkout", data={"phone": "4175550100", "name": "Bea Buyer", "email": "bea@example.com", "agree": "on", **owners(bea)})
 bcode = loc(r).rstrip("/").split("/")[-1]
 bea.post("/shop/pay/" + bcode, data={"card": "4242 4242 4242 4242"})
 mail = " ".join(x["body"] for x in q("SELECT body FROM outbox WHERE recipient='bea@example.com'"))
@@ -677,7 +680,7 @@ c.post("/shop/admin/products/new?kind=pass", data={"name": "Test-order pass", "p
 TP = q("SELECT id FROM shop_products WHERE name='Test-order pass'")[0]["id"]
 g9 = Client(wsgi.application)
 add_pass(g9, TP)
-r = g9.post("/shop/checkout", data={"name": "Tess Test", "email": "tess@example.com", "agree": "on", **owners(g9),
+r = g9.post("/shop/checkout", data={"phone": "4175550100", "name": "Tess Test", "email": "tess@example.com", "agree": "on", **owners(g9),
                                     "ship_line1": "1 Main St", "ship_city": "Ozark", "ship_state": "MO", "ship_zip": "65721"})
 tcode = loc(r).rstrip("/").split("/")[-1]
 g9.post("/shop/pay/" + tcode, data={"card": "4242424242424242"})
@@ -804,7 +807,7 @@ check("it follows the shop's email switch", nm["email_status"] == "off")
 c.post("/shop/admin/settings/email", data={"shop_emails": "1", "order_alerts": "1", "order_alert_to": "farm@example.com", "email_daily_limit": "8"})
 nb4 = Client(wsgi.application)
 add_pass(nb4, DUO)
-r = nb4.post("/shop/checkout", data={"name": "Ora Busy", "email": "ora@example.com", "agree": "on", **owners(nb4)})
+r = nb4.post("/shop/checkout", data={"phone": "4175550100", "name": "Ora Busy", "email": "ora@example.com", "agree": "on", **owners(nb4)})
 nb4.post("/shop/pay/" + loc(r).rstrip("/").split("/")[-1], data={"card": "4242 4242 4242 4242"})
 farm_note = q("SELECT * FROM outbox WHERE recipient='farm@example.com' ORDER BY id DESC")[0]
 receipt = q("SELECT * FROM outbox WHERE recipient='ora@example.com'")[0]
@@ -814,7 +817,7 @@ check("near the day's limit, the farm's notice steps aside for the customer's re
 c.post("/shop/admin/settings/email", data={"order_alert_to": "farm@example.com", "email_daily_limit": "40"})
 nb2 = Client(wsgi.application)
 add_pass(nb2, DUO)
-r = nb2.post("/shop/checkout", data={"name": "Ned Quiet", "email": "ned@example.com", "agree": "on", **owners(nb2)})
+r = nb2.post("/shop/checkout", data={"phone": "4175550100", "name": "Ned Quiet", "email": "ned@example.com", "agree": "on", **owners(nb2)})
 nb2.post("/shop/pay/" + loc(r).rstrip("/").split("/")[-1], data={"card": "4242 4242 4242 4242"})
 check("switched off, no new-order email", len(q("SELECT id FROM outbox WHERE recipient='farm@example.com'")) == 2
       and q("SELECT id FROM outbox WHERE recipient='ned@example.com'"))
@@ -822,7 +825,7 @@ c.post("/shop/admin/settings/email", data={"order_alerts": "1", "email_daily_lim
 before = len(q("SELECT id FROM outbox"))
 nb3 = Client(wsgi.application)
 add_pass(nb3, DUO)
-r = nb3.post("/shop/checkout", data={"name": "Nan Blank", "email": "nan@example.com", "agree": "on", **owners(nb3)})
+r = nb3.post("/shop/checkout", data={"phone": "4175550100", "name": "Nan Blank", "email": "nan@example.com", "agree": "on", **owners(nb3)})
 n3 = loc(r).rstrip("/").split("/")[-1]
 nb3.post("/shop/pay/" + n3, data={"card": "4242 4242 4242 4242"})
 check("with no farm address set up anywhere, the order still goes through (just the receipt)",
@@ -894,6 +897,176 @@ ten_ago = (dt.datetime.now(ZoneInfo("America/Chicago")) - dt.timedelta(minutes=1
 qw("UPDATE shop_visits SET at=? WHERE day=?", ten_ago.isoformat(), ten_ago.date().isoformat())
 check("...so someone gone 10 minutes isn't 'right now'", "On the shop right now: 0" in body(c.get("/shop/admin"))
       or ten_ago.date() != dt.datetime.now(ZoneInfo("America/Chicago")).date())  # (just after midnight there's nothing to test)
+
+# ---------------------------------------------------------------- made to order + market pickup (Nov 29, 2026)
+import base64
+import io
+pretty_code_ = lambda code: code[:4] + "-" + code[4:]
+TZC = ZoneInfo("America/Chicago")
+now_c = dt.datetime.now(TZC)
+today_c = now_c.date()
+wk = lambda d: d - dt.timedelta(days=d.weekday())  # the Monday of d's week
+sats = [today_c + dt.timedelta(days=(5 - today_c.weekday()) % 7 + 7 * i) for i in range(8)]
+extra = today_c + dt.timedelta(days=11)            # a one-off market day (a "Wednesday holiday market")
+r = c.post("/shop/admin/settings/market", data={"market_name": "Farmers Market of the Ozarks", "market_where": "Booth 12",
+                                                 "market_cutoff_days": "1", "market_cutoff_time": "08:00",
+                                                 "new_start": "09:00", "new_end": "13:00", "new_date": extra.isoformat(),
+                                                 "saturdays_until": sats[-1].isoformat()})
+mset = json.loads(q("SELECT value FROM shop_settings WHERE key='market_dates'")[0]["value"])
+check("market days added: every Saturday through a date, plus a one-off day", {x["date"] for x in mset} == {d.isoformat() for d in sats} | {extra.isoformat()}
+      and all(x["start"] == "09:00" and x["end"] == "13:00" and not x["off"] for x in mset), mset)
+hs = body(c.get("/shop/admin/settings"))
+check("Settings lists the market days with when orders close", "Market pickup" in hs and "Orders close" in hs and "Booth 12" in hs)
+closes = lambda d: dt.datetime(d.year, d.month, d.day, 8, 0, tzinfo=TZC) - dt.timedelta(days=1)
+c.post("/shop/admin/products/new?kind=item", data={"name": "Custom Painted Ornament", "price": "45", "can_pickup": "1", "fmo": "1",
+       "lead_days": "10", "week_cap": "2", "taxable": "on",
+       "q_label_0": "A photo of your pet", "q_long_0": "photo", "q_req_0": "1",
+       "q_label_1": "Your pet's name", "q_long_1": "0", "q_req_1": "1", "q_label_2": ""}, content_type="multipart/form-data")
+orn = q("SELECT * FROM shop_products WHERE name='Custom Painted Ornament'")[0]
+check("product keeps market pickup, days to make, most per week, and a photo question",
+      orn["fmo"] == 1 and orn["lead_days"] == 10 and orn["week_cap"] == 2 and json.loads(orn["custom_fields"])[0]["photo"] is True, orn)
+c.post("/shop/admin/products/{}/toggle".format(orn["id"]))  # show it
+if q("SELECT hidden FROM shop_products WHERE id=?", orn["id"])[0]["hidden"]:
+    c.post("/shop/admin/products/{}/toggle".format(orn["id"]))
+h = body(Client(wsgi.application).get("/shop/p/{}".format(orn["id"])))
+check("product page: made to order, how long, and a photo box", "Made to order." in h and "at least 10 days" in h and 'type="file" name="file_0"' in h
+      and 'enctype="multipart/form-data"' in h and "Farmers Market of the Ozarks" in h, h[h.find("<h1"):h.find("<h1") + 2500])
+cardh = card_of(body(Client(wsgi.application).get("/shop/")), orn["id"])
+check("its card says Market pickup and Made to order", "Market pickup" in cardh and "Made to order" in cardh and "Farm pickup" in cardh)
+JPG = b"\xff\xd8\xff\xe0" + b"\x00\x10JFIF" + bytes(range(256)) * 8
+data_url = "data:image/jpeg;base64," + base64.b64encode(JPG).decode()
+m1 = Client(wsgi.application)
+r = m1.post("/shop/cart/add", data={"product_id": orn["id"], "qty": 1, "answer_1": "Biscuit"})
+check("the photo is required when ticked", "Please answer: A photo of your pet" in body(m1.get(loc(r))))
+r = m1.post("/shop/cart/add", data={"product_id": orn["id"], "qty": 1, "answer_1": "Biscuit", "photo_0": "data:image/jpeg;base64," + base64.b64encode(b"not a photo").decode()})
+check("something that isn't a photo is refused", "didn&#39;t come through" in body(m1.get(loc(r))))
+r = m1.post("/shop/cart/add", data={"product_id": orn["id"], "qty": 1, "answer_1": "Biscuit", "photo_0": data_url})
+hc = body(m1.get("/shop/cart"))
+pm = re.search(r"/shop/custom-photo/([0-9a-f]{32})\.jpg", hc)
+check("the buyer sees their photo in the cart", bool(pm) and "Biscuit" in hc, hc[hc.find("Custom Painted"):hc.find("Custom Painted") + 600])
+pr = Client(wsgi.application).get("/shop/custom-photo/{}.jpg".format(pm.group(1) if pm else "x"))
+check("the photo is kept whole (sharp enough to paint from) and private", pr.status_code == 200 and pr.data == JPG
+      and "private" in pr.headers.get("Cache-Control", "") and pr.headers.get("X-Robots-Tag") == "noindex", (pr.status_code, dict(pr.headers)))
+check("a made-up photo address finds nothing", Client(wsgi.application).get("/shop/custom-photo/abc.jpg").status_code == 404
+      and Client(wsgi.application).get("/shop/custom-photo/" + "0" * 32 + ".jpg").status_code == 404)
+m2 = Client(wsgi.application)
+r = m2.post("/shop/cart/add", data={"product_id": orn["id"], "qty": 1, "answer_1": "Rex", "file_0": (io.BytesIO(JPG), "rex.jpg")},
+            content_type="multipart/form-data")
+check("the photo file itself works too (no shrinking on the phone)", re.search(r"/shop/custom-photo/[0-9a-f]{32}\.jpg", body(m2.get("/shop/cart"))) is not None)
+hk = body(m1.get("/shop/checkout"))
+opts = re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', hk)
+expect = sorted({d.isoformat() for d in sats + [extra] if d >= today_c + dt.timedelta(days=10) and closes(d) > now_c})
+check("checkout offers farm or market pickup", 'name="how" value="pickup"' in hk and 'name="how" value="fmo"' in hk and 'name="how" value="ship"' not in hk)
+check("market days offered: only ones far enough out to make it, and still taking orders", opts == expect, (opts, expect))
+check("...and says why", "Only days with time to make it are shown" in hk and "Booth 12" in hk)
+r = m1.post("/shop/checkout", data={"name": "Mia Market", "email": "mia@example.com", "agree": "on", "how": "fmo", "phone": "4175550111"})
+check("market pickup needs a day", "Please choose the market day" in body(r))
+too_soon = sats[0].isoformat()
+r = m1.post("/shop/checkout", data={"name": "Mia Market", "email": "mia@example.com", "agree": "on", "how": "fmo", "phone": "4175550111",
+                                    "market_date": too_soon})
+check("a day too soon to make it is refused", "/shop/pay/" not in loc(r) and "filled up or closed" in body(r))
+r = m1.post("/shop/checkout", data={"name": "Mia Market", "email": "mia@example.com", "agree": "on", "how": "fmo", "market_date": expect[0]})
+check("market pickup needs a mobile number", "text you when it" in body(r) and "/shop/pay/" not in loc(r))
+d1 = dt.date.fromisoformat(expect[0])
+m1.post("/shop/cart/update", data={k: "2" for k in re.findall(r'name="(qty_[^"]+)"', body(m1.get("/shop/cart")))})
+r = m1.post("/shop/checkout", data={"name": "Mia Market", "email": "mia@example.com", "agree": "on", "how": "fmo", "phone": "4175550111",
+                                    "market_date": expect[0]})
+mcode = loc(r).rstrip("/").split("/")[-1]
+mo = (q("SELECT * FROM shop_orders WHERE code=?", mcode) or [{}])[0]
+check("market order keeps its day and the hours in words", mo.get("ready_on") == expect[0] and "9am–1pm at the Farmers Market of the Ozarks" in (mo.get("pickup_when") or ""), mo)
+check("its lines say market pickup", [x["fulfillment"] for x in q("SELECT fulfillment FROM shop_order_lines WHERE order_id=?", mo.get("id", 0))] == ["fmo"])
+same_week = [d for d in expect if wk(dt.date.fromisoformat(d)) == wk(d1)]
+hk2 = body(m2.get("/shop/checkout"))
+opts2 = re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', hk2)
+check("a full week's market days disappear for the next buyer (2 a week, 2 held)", not set(same_week) & set(opts2) and opts2 == [d for d in expect if d not in same_week],
+      (same_week, opts2))
+check("...but they can still order for a later week", len(opts2) > 0)
+qw("UPDATE shop_orders SET hold_expires=? WHERE code=?", (now_c - dt.timedelta(minutes=1)).isoformat(), mcode)
+check("a checkout that times out gives its spots back", expect[0] in re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', body(m2.get("/shop/checkout"))))
+r = m1.post("/shop/checkout", data={"name": "Mia Market", "email": "mia@example.com", "agree": "on", "how": "fmo", "phone": "4175550111",
+                                    "market_date": expect[0]})
+mcode = loc(r).rstrip("/").split("/")[-1]
+m1.post("/shop/pay/" + mcode, data={"card": "4242 4242 4242 4242"})
+check("...so the first buyer can check out again and pay", q("SELECT status FROM shop_orders WHERE code=?", mcode)[0]["status"] == "paid")
+check("paid: the week stays full", expect[0] not in re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', body(m2.get("/shop/checkout"))))
+rec = q("SELECT body FROM outbox WHERE recipient='mia@example.com' ORDER BY id DESC")[0]["body"]
+check("receipt email: the market day, hours and booth, and the photo link", "Pick up: " in rec and "9am–1pm at the Farmers Market of the Ozarks. Booth 12." in rec
+      and re.search(r"/shop/custom-photo/[0-9a-f]{32}\.jpg", rec) is not None, rec)
+oh = body(m1.get("/shop/order/" + mcode))
+check("order page: the market day and the photo", "Pick up: " in oh and "custom-photo/" in oh)
+ah = body(c.get("/shop/admin/orders/" + mcode))
+check("farm's order page: market pickup, the day, the photo", "market pickup" in ah and "Pick up: " in ah and "custom-photo/" in ah)
+# Farm pickup for something made to order: the first week with room past the making time, and "we'll text you".
+r = m2.post("/shop/checkout", data={"name": "Fen Farm", "email": "fen@example.com", "agree": "on", "how": "pickup", "phone": "4175550112"})
+fcode = loc(r).rstrip("/").split("/")[-1]
+fo = (q("SELECT * FROM shop_orders WHERE code=?", fcode) or [{}])[0]
+start = today_c + dt.timedelta(days=10)
+check("farm pickup gets a due day: past the making time, in a week with room", fo.get("ready_on") ==
+      (start if wk(start) != wk(d1) else wk(d1) + dt.timedelta(days=7)).isoformat(), (fo.get("ready_on"), start, d1))
+m2.post("/shop/pay/" + fcode, data={"card": "4242 4242 4242 4242"})
+check("...and the buyer's told about when, and that we'll text", "Ready around" in body(m2.get("/shop/order/" + fcode))
+      and "We&#39;ll text you when it is." in body(m2.get("/shop/order/" + fcode)))
+check("test-card orders stay out of the to-make list", pretty_code_(mcode) not in body(c.get("/shop/admin/orders?status=due")))
+qw("UPDATE shop_orders SET test=0 WHERE code IN (?, ?)", mcode, fcode)  # as if they were real orders
+due = body(c.get("/shop/admin/orders?status=due"))
+pos = {x: due.find(pretty_code_(x)) for x in (mcode, fcode)}
+by_day = sorted((mcode, fcode), key=lambda x: (q("SELECT ready_on FROM shop_orders WHERE code=?", x)[0]["ready_on"], x != mcode))
+check("Orders > To make & hand over: grouped by day, soonest first", 0 < pos[by_day[0]] < pos[by_day[1]]
+      and "Market pickup" in due and "To make &amp; hand over (2)" in due and "<b>{:%a}, {:%b} {}</b>".format(d1, d1, d1.day) in due,
+      due[due.find("<table"):due.find("<table") + 1500])
+alert = q("SELECT body FROM outbox WHERE recipient='farm@example.com' ORDER BY id DESC")
+# A market-only item and a farm-only item can't share one pickup.
+c.post("/shop/admin/products/new?kind=item", data={"name": "Market jam", "price": "8", "fmo": "1", "taxable": "on"}, content_type="multipart/form-data")
+jam = q("SELECT * FROM shop_products WHERE name='Market jam'")[0]
+if q("SELECT hidden FROM shop_products WHERE id=?", jam["id"])[0]["hidden"]:
+    c.post("/shop/admin/products/{}/toggle".format(jam["id"]))
+m3 = Client(wsgi.application)
+m3.post("/shop/cart/add", data={"product_id": jam["id"], "qty": 1})
+hj = body(m3.get("/shop/checkout"))
+jopts = re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', hj)
+check("market-only item: always asks the day, any day still taking orders (nothing to make)", "Pickup day" in hj and 'name="how"' not in hj
+      and jopts == sorted({d.isoformat() for d in sats + [extra] if closes(d) > now_c}), jopts)
+m3.post("/shop/cart/add", data={"product_id": ib["id"], "qty": 1, "answer_0": "To Jo"})
+r = m3.post("/shop/checkout", data={"name": "Jo Both", "email": "jo@example.com", "agree": "on", "phone": "4175550113", "market_date": jopts[0]})
+check("a farm-only item and a market-only item can't share one pickup", "can only be picked up at the farm" in body(r) and "/shop/pay/" not in loc(r))
+# Switching a day off, and a day with orders can't be removed.
+sett = body(c.get("/shop/admin/settings"))
+rows_ = re.findall(r'name="d_date_(\d+)" value="([\d-]+)"', sett)
+form = {"market_name": "Farmers Market of the Ozarks", "market_where": "Booth 12", "market_cutoff_days": "1", "market_cutoff_time": "08:00"}
+for i, d in rows_:
+    form["d_date_" + i] = d
+    form["d_start_" + i], form["d_end_" + i] = "09:00", "13:00"
+    if d != jopts[0]:
+        form["d_open_" + i] = "1"
+c.post("/shop/admin/settings/market", data=form)
+check("a day switched off isn't offered", jopts[0] not in re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', body(m3.get("/shop/checkout"))))
+check("a day with orders can't be removed (switch it off instead)", re.search(r'name="d_remove_\d+" value="1"\s+disabled', body(c.get("/shop/admin/settings"))) is not None)
+form2 = dict(form, market_cutoff_days="2", market_cutoff_time="18:30")
+c.post("/shop/admin/settings/market", data=form2)
+st = {k: json.loads(q("SELECT value FROM shop_settings WHERE key=?", k)[0]["value"]) for k in ("market_cutoff_days", "market_cutoff_time")}
+check("when orders close can be changed", st == {"market_cutoff_days": 2, "market_cutoff_time": "18:30"}, st)
+closes2 = lambda d: dt.datetime(d.year, d.month, d.day, 18, 30, tzinfo=TZC) - dt.timedelta(days=2)
+jopts2 = re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', body(m3.get("/shop/checkout")))
+check("...and the days offered follow it", jopts2 == sorted({d.isoformat() for d in sats + [extra] if closes2(d) > now_c and d.isoformat() != jopts[0]}), jopts2)
+c.post("/shop/admin/settings/market", data=dict(form, market_cutoff_days="1", market_cutoff_time="08:00", new_date=today_c.isoformat()))
+check("today's market isn't offered once orders closed (yesterday at 8am)",
+      today_c.isoformat() not in re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', body(m3.get("/shop/checkout"))))
+def market_form(**extra):
+    page = body(c.get("/shop/admin/settings"))
+    out = {"market_name": "Farmers Market of the Ozarks", "market_where": "Booth 12"}
+    for i, d in re.findall(r'name="d_date_(\d+)" value="([\d-]+)"', page):
+        out["d_date_" + i], out["d_start_" + i], out["d_end_" + i] = d, "09:00", "13:00"
+        if re.search(r'name="d_open_{}" value="1" checked'.format(i), page):
+            out["d_open_" + i] = "1"
+    out.update(extra)
+    return out
+
+
+if now_c.hour < 23:
+    c.post("/shop/admin/settings/market", data=market_form(market_cutoff_days="0", market_cutoff_time="23:59"))
+    check("...but with orders closing the same night, today is still offered",
+          today_c.isoformat() in re.findall(r'<option value="(\d{4}-\d\d-\d\d)"', body(m3.get("/shop/checkout"))))
+c.post("/shop/admin/settings/market", data=market_form(market_cutoff_days="1", market_cutoff_time="08:00"))
 
 summary = {"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
            "total": len(results), "failures": failures}

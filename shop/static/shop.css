@@ -191,3 +191,7 @@ button:disabled{opacity:.6;cursor:wait}
 .orderform .step{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--green);color:#fff;font-size:15px;flex:none}
 .orderform .sum{display:flex;flex-direction:column;gap:6px}
 .passowner{display:flex;flex-direction:column;gap:8px;background:#F7F5EE;border-radius:12px;padding:12px 14px}
+
+/* A buyer's answers (inscription, pet's name, photo) sit under the item, not spread across the row (Nov 29, 2026) */
+.sum .answer{display:block}
+.sum .answer a{display:block;margin-top:4px;width:max-content}

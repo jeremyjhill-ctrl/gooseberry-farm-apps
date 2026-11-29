@@ -64,6 +64,10 @@ PROCESSING_DAYS = 14       # a bank payment that's still clearing keeps its item
 MAX_PENDING_PER_VISITOR = 3
 MAX_QUESTIONS = 3      # questions for the buyer per product (e.g. how to inscribe a book)
 MAX_ANSWER = 500       # characters per answer
+CUSTOM_PHOTO_MAX = 10 * 1024 * 1024  # a buyer's reference photo (shrunk to about 3000 px on their phone first)
+CAPACITY_WEEKS = 52    # how far ahead the shop looks for a week with room
+MARKET_HOURS = ("09:00", "13:00")    # a new market day's hours unless changed
+METHOD_ORDER = ("ship", "pickup", "fmo")
 
 DEFAULT_SETTINGS = {
     "shop_name": "Gooseberry Bridge Farm Shop",
@@ -87,6 +91,12 @@ DEFAULT_SETTINGS = {
     "ship_from": {"name": "Gooseberry Bridge Farm", "street1": "", "street2": "", "city": "Rogersville", "state": "MO",
                   "zip": "", "phone": "", "email": ""},  # the return address on shipping labels (email: Shippo requires one)
     "label_size": "PDF_4x6",   # PDF_4x6 for a 4x6 label printer, PDF for plain 8.5x11 paper
+    # Market pickup (Nov 29, 2026): the days the farm will be at the market, and when each day's orders close.
+    "market_name": "Farmers Market of the Ozarks",
+    "market_where": "",        # where to find the farm at the market (shown with the pickup day)
+    "market_dates": [],        # [{"date": "2026-12-05", "start": "09:00", "end": "13:00", "off": false}]
+    "market_cutoff_days": 1,   # orders for a market day close this many days before it...
+    "market_cutoff_time": "08:00",  # ...at this time (the van gets loaded the day before)
 }
 ORDER_ALERT_SPARE = 10   # a new-order email never uses the day's last 10 emails: customers' receipts come first
 LABEL_SIZES = {"PDF_4x6": "4×6 label printer", "PDF": "Plain paper (8.5×11)"}
@@ -281,6 +291,8 @@ def create_app():
                         and (not settings()["shop_hidden"] or is_admin()))  # staff can test-buy while it's hidden
         p["ship_profile"] = ship_profile(p.get("ship_profile_id"))
         p["ship_charge"] = ship_charge(p)
+        p["methods"] = methods(p)
+        p["lead_days"] = int(p.get("lead_days") or 0)
         return p
 
     def ship_profiles(include_archived=False):
@@ -341,7 +353,8 @@ def create_app():
         """The product's questions for the buyer: [{label, long, required}], at most 3."""
         try:
             got = json.loads((p.get("custom_fields") if hasattr(p, "get") else "") or "[]")
-            return [{"label": str(x.get("label", ""))[:200], "long": bool(x.get("long")), "required": bool(x.get("required"))}
+            return [{"label": str(x.get("label", ""))[:200], "long": bool(x.get("long")), "required": bool(x.get("required")),
+                     "photo": bool(x.get("photo"))}
                     for x in got if str(x.get("label", "")).strip()][:MAX_QUESTIONS]
         except (ValueError, TypeError, AttributeError):
             return []
@@ -351,7 +364,8 @@ def create_app():
         for i in range(MAX_QUESTIONS):
             label = f.get("q_label_{}".format(i), "").strip()[:200]
             if label:
-                qs.append({"label": label, "long": f.get("q_long_{}".format(i)) == "1", "required": bool(f.get("q_req_{}".format(i)))})
+                kind = f.get("q_long_{}".format(i), "0")
+                qs.append({"label": label, "long": kind == "1", "photo": kind == "photo", "required": bool(f.get("q_req_{}".format(i)))})
         return json.dumps(qs) if qs else ""
 
     def answers_of(l):
@@ -365,16 +379,27 @@ def create_app():
             return []
 
     def how_for(p, how):
-        """How this item gets to the buyer: items that can be shipped or picked up follow the buyer's choice."""
-        if p["fulfillment"] == "both":
-            return how if how in ("ship", "pickup") else ""
-        return p["fulfillment"]
+        """How this item gets to the buyer. One way: that way. Several: the buyer's choice, or shipping when it can't go
+        the chosen way (a hat that only ships, in an order picked up at the market)."""
+        m = methods(p)
+        if not m:
+            return p["fulfillment"]  # a pass, or electronic delivery
+        if len(m) == 1:
+            return m[0]
+        if how in m:
+            return how
+        if how in METHOD_ORDER and "ship" in m:
+            return "ship"
+        return ""
 
     def totals(lines, ship_state="", how=""):
         s = settings()
         sub = round(sum(l["amount"] for l in lines), 2)
-        choice = any(l["product"]["fulfillment"] == "both" for l in lines)
-        ship_always = any(l["product"]["fulfillment"] == "ship" for l in lines)
+        flexible = [l for l in lines if len(methods(l["product"])) > 1]
+        options = [h for h in METHOD_ORDER if any(h in methods(l["product"]) for l in flexible)]
+        choice = bool(flexible)
+        ship_always = any(methods(l["product"]) == ["ship"] for l in lines)
+        hows = {how_for(l["product"], how) for l in lines}
         ships = any(how_for(l["product"], how) == "ship" for l in lines)
         shipping = shipping_for(lines, how) if ships else 0.0
         state = (ship_state or "").strip().upper()
@@ -389,7 +414,9 @@ def create_app():
             taxable += l["amount"]
         tax = round(taxable * float(s["tax_rate"]) / 100.0, 2)
         return {"sub": sub, "shipping": shipping, "tax": tax, "total": round(sub + shipping + tax, 2), "ships": ships,
-                "choice": choice, "ship_always": ship_always, "how": how if choice else "",
+                "choice": choice, "options": options, "ship_always": ship_always, "how": how if choice else "",
+                "market": "fmo" in hows, "farm": "pickup" in hows,
+                "market_always": any(methods(l["product"]) == ["fmo"] for l in lines),
                 "flat": shipping_for(lines, "ship"), "free_over": s.get("free_ship_over")}
 
     def shipping_for(lines, how):
@@ -407,6 +434,103 @@ def create_app():
         if free not in (None, "") and value >= float(free):
             return 0.0
         return round(max(charges) + float(s.get("ship_extra_item") or 0) * (len(charges) - 1), 2)
+
+    # ------------------------------------------------------------ made to order, market pickup, weekly capacity (Nov 29, 2026)
+    def methods(p):
+        """The ways an item can get to the buyer, in a fixed order: ship, farm pickup, market pickup."""
+        if p["kind"] == "pass":
+            return []
+        f = p["fulfillment"]
+        m = [x for x in ("ship", "pickup") if f in (x, "both")]
+        if p.get("fmo"):
+            m.append("fmo")
+        return m
+
+    def method_label(how, s=None):
+        s = s or settings()
+        return {"ship": "Ship it to me", "pickup": "Pick it up at the farm", "fmo": "Pick it up at the " + s["market_name"]}.get(how, "")
+
+    def clock(hhmm):
+        """'09:00' -> '9am', '13:30' -> '1:30pm'."""
+        try:
+            h, m = (int(x) for x in str(hhmm).split(":"))
+        except ValueError:
+            return str(hhmm or "")
+        return "{}{}{}".format(h % 12 or 12, ":{:02d}".format(m) if m else "", "am" if h < 12 else "pm")
+
+    def short_day(d):
+        return "{:%a}, {:%b} {}".format(d, d, d.day)
+
+    def market_days(s=None):
+        """Every market day on the list (switched-off ones included), soonest first."""
+        s = s or settings()
+        out = []
+        for x in s.get("market_dates") or []:
+            try:
+                d = dt.date.fromisoformat(str(x.get("date", ""))[:10])
+            except ValueError:
+                continue
+            start, end = x.get("start") or MARKET_HOURS[0], x.get("end") or MARKET_HOURS[1]
+            out.append({"date": d, "iso": d.isoformat(), "start": start, "end": end, "off": bool(x.get("off")),
+                        "label": "{}, {}–{}".format(short_day(d), clock(start), clock(end))})
+        return sorted(out, key=lambda x: x["iso"])
+
+    def market_closes(day, s=None):
+        """When orders for a market day stop: cutoff days before, at the cutoff time (farm time)."""
+        s = s or settings()
+        try:
+            h, m = (int(x) for x in str(s.get("market_cutoff_time") or "08:00").split(":"))
+        except ValueError:
+            h, m = 8, 0
+        d = day - dt.timedelta(days=int(s.get("market_cutoff_days") or 0))
+        return dt.datetime(d.year, d.month, d.day, h, m, tzinfo=fp.TZ)
+
+    def lead_of(lines):
+        return max([int(l["product"].get("lead_days") or 0) for l in lines if methods(l["product"])] or [0])
+
+    def week_of(d):
+        monday = d - dt.timedelta(days=d.weekday())
+        return monday, monday + dt.timedelta(days=6)
+
+    def booked(pid, day, con=None):
+        """How many of a product are due in the week of `day`: paid orders, and checkouts still holding theirs."""
+        a, b = week_of(day)
+        r = (con or db()).execute("""SELECT COALESCE(SUM(l.qty), 0) FROM shop_order_lines l JOIN shop_orders o ON o.id = l.order_id
+                     WHERE l.product_id = ? AND o.ready_on BETWEEN ? AND ?
+                       AND (o.status = 'paid' OR (o.status = 'pending' AND o.hold_expires > ?))""",
+                                  (pid, a.isoformat(), b.isoformat(), now().isoformat())).fetchone()
+        return int(r[0] or 0)
+
+    def has_room(lines, day, con=None):
+        """Whether every item with a most-per-week still fits in the week of `day` with this order added."""
+        want = {}
+        for l in lines:
+            p = l["product"]
+            if methods(p) and p.get("week_cap") not in (None, ""):
+                want[p["id"]] = (want.get(p["id"], (0, p))[0] + int(l["qty"]), p)
+        return all(booked(pid, day, con) + n <= int(p["week_cap"]) for pid, (n, p) in want.items())
+
+    def scheduled(lines):
+        """Whether an order needs a due day: something takes days to make or has a most-per-week."""
+        return any(methods(l["product"]) and (int(l["product"].get("lead_days") or 0) or l["product"].get("week_cap") not in (None, ""))
+                   for l in lines)
+
+    def market_choices(lines, con=None):
+        """The market days this order can be picked up on: still taking orders, far enough out for anything made to
+        order, and with room that week for anything with a most-per-week."""
+        s = settings()
+        earliest = now().date() + dt.timedelta(days=lead_of(lines))
+        return [x for x in market_days(s) if not x["off"] and x["date"] >= earliest and market_closes(x["date"], s) > now()
+                and has_room(lines, x["date"], con)]
+
+    def ready_day(lines, con=None):
+        """For shipping or farm pickup: the first day, past the time it takes to make, in a week with room."""
+        d = now().date() + dt.timedelta(days=lead_of(lines))
+        for _ in range(CAPACITY_WEEKS):
+            if has_room(lines, d, con):
+                return d
+            d = week_of(d)[1] + dt.timedelta(days=1)  # the next Monday
+        return None
 
     def housekeeping():
         db().execute("UPDATE shop_orders SET status='expired' WHERE status='pending' AND hold_expires < ?", (now().isoformat(),))
@@ -432,6 +556,38 @@ def create_app():
             with open(os.path.join(uploads, name), "wb") as f:
                 f.write(data)
         return name
+
+    IMAGE_KINDS = {b"\xff\xd8\xff": "jpg", b"\x89PNG": "png", b"RIFF": "webp"}
+
+    def save_custom_photo(data):
+        """A buyer's reference photo (a pet to paint, say). Kept apart from product photos under a long random name,
+        so only the buyer and the farm, who have the link, can see it. Returns the name, or None if it isn't a photo."""
+        kind = next((k for sig, k in IMAGE_KINDS.items() if data[:len(sig)] == sig), None)
+        if not kind or (kind == "webp" and data[8:12] != b"WEBP") or len(data) > CUSTOM_PHOTO_MAX:
+            return None
+        name = secrets.token_hex(16) + "." + kind
+        ctype = "image/" + ("jpeg" if kind == "jpg" else kind)
+        if r2:
+            r2.put_object(Bucket=r2_bucket, Key="shop/custom/" + name, Body=data, ContentType=ctype)
+        else:
+            os.makedirs(os.path.join(uploads, "custom"), exist_ok=True)
+            with open(os.path.join(uploads, "custom", name), "wb") as fh:
+                fh.write(data)
+        return name
+
+    def custom_photo_from_form(i):
+        """The photo for question i: shrunk on the buyer's phone (photo_i, a data: address), or the file itself."""
+        text = request.form.get("photo_{}".format(i), "")
+        m = re.match(r"^data:image/(jpeg|png|webp);base64,(.+)$", text, re.S)
+        if m:
+            try:
+                return save_custom_photo(base64.b64decode(m.group(2)))
+            except (ValueError, TypeError):
+                return None
+        up = request.files.get("file_{}".format(i))
+        if up and up.filename:
+            return save_custom_photo(up.read(CUSTOM_PHOTO_MAX + 1))
+        return None
 
     def photo_view(p):
         """How a product photo sits in its box: fit 'fill' (cover, drag + zoom) or 'whole' (nothing cut off)."""
@@ -468,9 +624,30 @@ def create_app():
         return str(int(x)) if x == int(x) else "{:.2f}".format(x)
 
     app.jinja_env.filters["plain"] = plain
+    def due_text(o):
+        """What an order's buyer (and the farm) should know about when: the market pickup, or when it'll be ready."""
+        hows = {l["fulfillment"] for l in o["lines"]}
+        out = []
+        if "fmo" in hows and o.get("pickup_when"):
+            out.append("Pick up: " + o["pickup_when"] + (". " + settings().get("market_where") if settings().get("market_where") else "") + ".")
+        if o.get("ready_on") and "fmo" not in hows:
+            d = dt.date.fromisoformat(o["ready_on"][:10])
+            if "pickup" in hows:
+                out.append("Ready around {}. We'll text you when it is.".format(short_day(d)))
+            if "ship" in hows:
+                out.append("Ships around {}.".format(short_day(d)))
+        return out
+
+    def answer_text(a, external=False):
+        """One answer in words: a photo's answer is its link."""
+        if a.get("photo"):
+            return url_for("custom_photo", name=a["photo"], _external=external)
+        return a.get("a", "")
+
     app.jinja_env.globals.update(money=money, nice_day=fp.nice_day, nice_when=nice_when, pretty_code=fp.pretty_code,
                                  booking_url=booking_url, is_admin=is_admin, photo_view=photo_view,
-                                 questions=questions, answers_of=answers_of,
+                                 questions=questions, answers_of=answers_of, short_day=short_day, due_text=due_text,
+                                 method_label=method_label,
                                  build_footer=farm_build.footer)
 
     @app.context_processor
@@ -528,6 +705,22 @@ def create_app():
         return Response(obj["Body"].read(), mimetype=obj.get("ContentType") or "image/jpeg",
                         headers={"Cache-Control": "public, max-age=2592000"})
 
+    @app.get("/custom-photo/<name>")
+    def custom_photo(name):
+        if not re.match(r"^[a-f0-9]{32}\.(jpg|png|webp)$", name):
+            abort(404)
+        headers = {"Cache-Control": "private, max-age=86400", "X-Robots-Tag": "noindex"}
+        if not r2:
+            resp = send_from_directory(os.path.join(uploads, "custom"), name, max_age=86400)
+            resp.headers.update(headers)
+            resp.cache_control.public = False
+            return resp
+        try:
+            obj = r2.get_object(Bucket=r2_bucket, Key="shop/custom/" + name)
+        except Exception:  # noqa: BLE001
+            abort(404)
+        return Response(obj["Body"].read(), mimetype=obj.get("ContentType") or "image/jpeg", headers=headers)
+
     @app.post("/cart/add")
     def cart_add():
         pid = request.form.get("product_id", type=int)
@@ -545,12 +738,26 @@ def create_app():
             qty = 1
             owner = {"gift": None, "name": ""}
         answers, missing = [], []
+        bad_photo = False
         for i, q in enumerate(questions(p)):
+            if q["photo"]:
+                sent = request.form.get("photo_{}".format(i)) or (request.files.get("file_{}".format(i)) and request.files["file_{}".format(i)].filename)
+                name = custom_photo_from_form(i) if sent else None
+                if sent and not name:
+                    bad_photo = True
+                elif name:
+                    answers.append({"q": q["label"], "a": "Photo", "photo": name})
+                elif q["required"]:
+                    missing.append(q["label"])
+                continue
             a = request.form.get("answer_{}".format(i), "").strip()[:MAX_ANSWER]
             if q["required"] and not a:
                 missing.append(q["label"])
             if a:
                 answers.append({"q": q["label"], "a": a})
+        if bad_photo:
+            flash("That photo didn't come through. Please try a JPEG or PNG photo (a screenshot of it works too).")
+            return redirect(url_for("product", pid=pid))
         if missing:
             flash("Please answer: {}".format("; ".join(missing)))
             return redirect(url_for("product", pid=pid))
@@ -618,8 +825,16 @@ def create_app():
             ship = {k: f.get("ship_" + k, "").strip() for k in ("name", "line1", "line2", "city", "state", "zip")}
             how = f.get("how", "")
             t = totals(lines, ship["state"], how)
-            if t["choice"] and how not in ("ship", "pickup"):
-                errors.append("Please choose whether to have it shipped or pick it up at the farm.")
+            if t["choice"] and how not in t["options"]:
+                errors.append("Please choose how you'd like to get your order.")
+            elif t["market"] and t["farm"]:
+                errors.append("{} can only be picked up at the farm, so please choose farm pickup (or shipping) for this order.".format(
+                    ", ".join(l["product"]["name"] for l in lines if how_for(l["product"], how) == "pickup")))
+            market_day = f.get("market_date", "") if t["market"] else ""
+            if t["market"] and not market_day:
+                errors.append("Please choose the market day you'll pick up your order.")
+            if (t["market"] or t["farm"]) and not phone:
+                errors.append("Please add a mobile number so we can text you when it's ready.")
             if not t["ships"]:
                 ship = {k: "" for k in ship}  # picking up: don't keep an address they may have started typing
             if not name:
@@ -662,6 +877,20 @@ def create_app():
                                           else "Only {} {} left.".format(p["left"], p["name"]))
                         elif p["per_order_limit"] and n > int(p["per_order_limit"]):
                             errors.append("You can buy up to {} {} per order.".format(p["per_order_limit"], p["name"]))
+                    ready_on, pickup_when = "", ""
+                    if not errors and t["market"]:
+                        pick = next((x for x in market_choices(lines, con) if x["iso"] == market_day), None)
+                        if pick:
+                            ready_on = pick["iso"]
+                            pickup_when = "{} at the {}".format(pick["label"], s["market_name"])
+                        else:
+                            errors.append("Sorry, that market day just filled up or closed. Please choose another day.")
+                    elif not errors and scheduled(lines):
+                        d = ready_day(lines, con)
+                        if d:
+                            ready_on = d.isoformat()
+                        else:
+                            errors.append("Sorry, we're booked up on custom orders for now. Please check back soon.")
                     if errors:
                         con.execute("ROLLBACK")
                     else:
@@ -669,12 +898,13 @@ def create_app():
                         terms = terms_for(lines, s)
                         cur = con.execute("""INSERT INTO shop_orders(code, status, name, email, phone, ship_name, ship_line1, ship_line2,
                                 ship_city, ship_state, ship_zip, subtotal, shipping, tax, total, agreed_terms, agreed_at, created_at,
-                                hold_expires, hold_ip, test) VALUES (?, 'pending', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                hold_expires, hold_ip, test, ready_on, pickup_when) VALUES (?, 'pending', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                                           (code, name, email, phone, ship["name"] or name, ship["line1"], ship["line2"], ship["city"],
                                            ship["state"].upper(), ship["zip"], t["sub"], t["shipping"], t["tax"], t["total"],
                                            terms, now().isoformat(), now().isoformat(),
                                            (now() + dt.timedelta(minutes=HOLD_MINUTES)).isoformat(), ip,
-                                           0 if stripe_mode == "live" else 1))  # no real money yet: a test order
+                                           0 if stripe_mode == "live" else 1,  # no real money yet: a test order
+                                           ready_on, pickup_when))
                         oid = cur.lastrowid
                         for l in lines:
                             p = l["product"]
@@ -690,10 +920,15 @@ def create_app():
                     raise
         state = f.get("ship_state", "")
         t = totals(lines, state, f.get("how", ""))
-        both_ways = {h: totals(lines, state, h) for h in ("ship", "pickup")} if t["choice"] else {}
-        choosers = [l["product"]["name"] for l in lines if l["product"]["fulfillment"] == "both"]
+        both_ways = {h: totals(lines, state, h) for h in t["options"]} if t["choice"] else {}
+        choosers = [l["product"]["name"] for l in lines if len(methods(l["product"])) > 1]
+        markets = market_choices(lines) if ("fmo" in t["options"] or t["market_always"]) else []
+        ready = ready_day(lines) if scheduled(lines) else None
+        made = [l["product"] for l in lines if methods(l["product"]) and l["product"]["lead_days"]]
         return render_template("checkout.html", lines=lines, t=t, both_ways=both_ways, choosers=choosers, errors=errors, f=f,
-                               terms=terms_for(lines, s).split("\n\n"))
+                               terms=terms_for(lines, s).split("\n\n"), markets=markets, ready=ready, made=made,
+                               market_name=s["market_name"], market_where=s.get("market_where") or "",
+                               labels={h: method_label(h, s) for h in METHOD_ORDER})
 
     def terms_for(lines, s):
         parts, seen = [s["terms"]], set()
@@ -969,7 +1204,7 @@ def create_app():
         for l in o["lines"]:
             lines.append("{} × {}  {}".format(l["qty"], l["name"], money(l["unit_price"] * l["qty"])))
             for a in answers_of(l):
-                lines.append("    {}: {}".format(a["q"], a["a"]))
+                lines.append("    {}: {}".format(a["q"], answer_text(a, True)))
         lines.append("Total paid: {}".format(money(o["total"])))
         if o["passes"]:
             lines += ["", "Your pass{}: each one has a QR code to show at the farm.".format("es" if len(o["passes"]) > 1 else "")]
@@ -988,8 +1223,10 @@ def create_app():
         if any(l["fulfillment"] == "ship" for l in o["lines"]):
             lines += ["", "We'll ship to: {}, {} {}, {} {}".format(o["ship_name"], o["ship_line1"], o["ship_line2"] or "", o["ship_city"],
                                                                   o["ship_state"]).replace("  ", " ") + " " + (o["ship_zip"] or "")]
-        if any(l["fulfillment"] == "pickup" for l in o["lines"]):
+        if any(l["fulfillment"] == "pickup" for l in o["lines"]) and not o.get("ready_on"):
             lines += ["", s["pickup_note"]]
+        if due_text(o):
+            lines += [""] + due_text(o)
         lines += ["", "Order {} · {}".format(fp.pretty_code(o["code"]), url_for("order", code=o["code"], _external=True))]
         send_email(o["email"], "Your {} order".format(s["shop_name"]), "\n".join(lines))
 
@@ -1013,10 +1250,10 @@ def create_app():
             lines.append("Phone: {}".format(o["phone"]))
         lines += ["", "What they bought:"]
         for l in o["lines"]:
-            how = {"ship": "ships", "pickup": "farm pickup", "pass": "emailed pass"}.get(l["fulfillment"], "")
+            how = {"ship": "ships", "pickup": "farm pickup", "fmo": "market pickup", "pass": "emailed pass"}.get(l["fulfillment"], "")
             lines.append("  {} × {}  {}{}".format(l["qty"], l["name"], money(l["unit_price"] * l["qty"]), "  ({})".format(how) if how else ""))
             for a in answers_of(l):
-                lines.append("      {}: {}".format(a["q"], a["a"]))
+                lines.append("      {}: {}".format(a["q"], answer_text(a, True)))
             if l["kind"] == "pass":
                 for g in json.loads(l["gift_for"] or "[]"):
                     lines.append("      " + ("A gift for {}".format(g) if g else "For the buyer"))
@@ -1030,7 +1267,12 @@ def create_app():
             addr = ", ".join(x for x in (o["ship_name"] or o["name"], o["ship_line1"], o["ship_line2"], o["ship_city"]) if x)
             lines += ["", "Ship to: {} {} {}".format(addr, o["ship_state"] or "", o["ship_zip"] or "").strip()]
         if any(l["fulfillment"] == "pickup" for l in o["lines"]):
-            lines += ["", "Picking up at the farm: let them know when it's ready."]
+            lines += ["", "Picking up at the farm: text them when it's ready" + (" (due around {})".format(
+                short_day(dt.date.fromisoformat(o["ready_on"][:10]))) if o.get("ready_on") else "") + "."]
+        if any(l["fulfillment"] == "fmo" for l in o["lines"]):
+            lines += ["", "Market pickup: {}.".format(o.get("pickup_when") or "")]
+        elif o.get("ready_on") and any(l["fulfillment"] == "ship" for l in o["lines"]):
+            lines += ["", "Due to ship around {}.".format(short_day(dt.date.fromisoformat(o["ready_on"][:10])))]
         if o.get("pay_note"):
             lines += ["", "Check: " + o["pay_note"]]
         lines += ["", "The order: " + url_for("admin_order", code=o["code"], _external=True)]
@@ -1219,7 +1461,7 @@ def create_app():
                                passes_made=row("SELECT COUNT(*) AS n FROM shop_passes WHERE source='made'")["n"],
                                outstanding=fp.outstanding(db()),
                                to_ship=row("""SELECT COUNT(DISTINCT o.id) AS n FROM shop_orders o JOIN shop_order_lines l ON l.order_id=o.id
-                                              WHERE o.status='paid' AND o.test=0 AND o.fulfilled_at IS NULL AND l.fulfillment IN ('ship','pickup')""")["n"],
+                                              WHERE o.status='paid' AND o.test=0 AND o.fulfilled_at IS NULL AND l.fulfillment IN ('ship','pickup','fmo')""")["n"],
                                booking_hidden_default=fp.BOOKING_HIDDEN_MESSAGE)
 
     @app.post("/admin/visibility")
@@ -1299,7 +1541,12 @@ def create_app():
                 "taxable": 1 if f.get("taxable") else 0, "season_label": f.get("season_label", "").strip(),
                 "valid_until": f.get("valid_until", "").strip(), "terms": f.get("terms", "").strip(),
                 "sort": num("sort", int) or 0, "photo_view": photo_view_from_form(f), "custom_fields": questions_from_form(f),
+                "fmo": 1 if f.get("fmo") and kind != "pass" else 0,
+                "lead_days": max(0, min(365, num("lead_days", int) or 0)) if kind != "pass" else 0,
+                "week_cap": (num("week_cap", int) if kind != "pass" and num("week_cap", int) not in (None, 0) else None),
             }
+            if fields["week_cap"] is not None and fields["week_cap"] < 0:
+                errors.append("Most per week can't be less than zero.")
             if kind != "pass":
                 lb, oz = num("ship_lb"), num("ship_oz")
                 fields["ship_weight_oz"] = round((lb or 0) * 16 + (oz or 0), 2) if (lb or oz) else None
@@ -1484,13 +1731,19 @@ def create_app():
         status = request.args.get("status", "paid")
         if status == "test":
             orders = rows("SELECT * FROM shop_orders WHERE test=1 ORDER BY id DESC LIMIT 300")
+        elif status == "due":  # made-to-order and market pickups still to hand over, soonest first (Nov 29, 2026)
+            orders = rows("""SELECT * FROM shop_orders WHERE test=0 AND status='paid' AND fulfilled_at IS NULL
+                             AND COALESCE(ready_on, '') <> '' ORDER BY ready_on, id LIMIT 300""")
         else:
             q = "SELECT * FROM shop_orders WHERE test=0" + ("" if status == "all" else " AND status=?") + " ORDER BY id DESC LIMIT 300"
             orders = rows(q, *([] if status == "all" else [status]))
         for o in orders:
             o["lines"] = rows("SELECT * FROM shop_order_lines WHERE order_id=?", o["id"])
-            o["needs"] = sorted({l["fulfillment"] for l in o["lines"] if l["fulfillment"] in ("ship", "pickup")})
-        return render_template("admin/orders.html", orders=orders, status=status,
+            o["needs"] = sorted({l["fulfillment"] for l in o["lines"] if l["fulfillment"] in ("ship", "pickup", "fmo")})
+            o["due"] = short_day(dt.date.fromisoformat(o["ready_on"][:10])) if o.get("ready_on") else ""
+        due_count = row("""SELECT COUNT(*) AS n FROM shop_orders WHERE test=0 AND status='paid' AND fulfilled_at IS NULL
+                           AND COALESCE(ready_on, '') <> ''""")["n"]
+        return render_template("admin/orders.html", orders=orders, status=status, due_count=due_count,
                                tests=row("SELECT COUNT(*) AS n FROM shop_orders WHERE test=1")["n"])
 
     def delete_orders(where, *args):
@@ -1552,9 +1805,12 @@ def create_app():
         db().execute("UPDATE shop_orders SET fulfilled_at=?, fulfilled_by=? WHERE id=?", (None if undo else now().isoformat(), "staff", o["id"]))
         if not undo and request.form.get("tell") == "1":
             ships = any(l["fulfillment"] == "ship" for l in o["lines"])
+            market = any(l["fulfillment"] == "fmo" for l in o["lines"])
+            where = ("is ready to pick up at the market: {}".format(o.get("pickup_when")) if market and o.get("pickup_when")
+                     else "is ready to pick up at the farm")
             send_email(o["email"], "Your {} order {}".format(settings()["shop_name"], "has shipped" if ships else "is ready"),
                        "Hi {}! Your order {} {}.\n\n{}".format(o["name"], fp.pretty_code(o["code"]),
-                                                              "is on its way" if ships else "is ready to pick up at the farm",
+                                                              "is on its way" if ships else where,
                                                               url_for("order", code=o["code"], _external=True)))
         flash("Marked {}.".format("not done yet" if undo else "done"))
         return redirect(url_for("admin_order", code=o["code"]))
@@ -1726,7 +1982,7 @@ def create_app():
                         (o["id"], got["id"], f.get("carrier", "")[:40], f.get("service", "")[:80], cost, got["tracking"], got["tracking_url"],
                          num_or_none(f.get("weight_oz")), f.get("box", "")[:40], 1 if farm_shippo.mode() == "test" else 0,
                          now().isoformat(), "staff"))
-            pickup_too = any(l["fulfillment"] == "pickup" for l in o["lines"])
+            pickup_too = any(l["fulfillment"] in ("pickup", "fmo") for l in o["lines"])
             if not o["fulfilled_at"] and not pickup_too:
                 con.execute("UPDATE shop_orders SET fulfilled_at=?, fulfilled_by=? WHERE id=?", (now().isoformat(), "label", o["id"]))
             if f.get("tell") == "1":
@@ -1847,15 +2103,15 @@ def create_app():
         out = io.StringIO()
         w = csv.writer(out)
         w.writerow(["Order", "Paid", "Name", "Email", "Phone", "Item", "Qty", "Each", "Buyer's answers", "Fulfillment", "Ship to",
-                    "Order subtotal", "Shipping", "Tax", "Total", "Done"])
+                    "Order subtotal", "Shipping", "Tax", "Total", "Done", "Due / pickup day"])
         for o in rows("SELECT * FROM shop_orders WHERE status='paid' AND test=0 ORDER BY id"):
             ship_to = ", ".join(x for x in [o["ship_name"], o["ship_line1"], o["ship_line2"], o["ship_city"], o["ship_state"], o["ship_zip"]] if x) \
                 if o["ship_line1"] else ""
             for l in rows("SELECT * FROM shop_order_lines WHERE order_id=?", o["id"]):
                 w.writerow([fp.pretty_code(o["code"]), (o["paid_at"] or "")[:16].replace("T", " "), o["name"], o["email"], o["phone"],
-                            l["name"], l["qty"], l["unit_price"], " | ".join("{}: {}".format(a["q"], a["a"]) for a in answers_of(l)),
+                            l["name"], l["qty"], l["unit_price"], " | ".join("{}: {}".format(a["q"], answer_text(a, True)) for a in answers_of(l)),
                             l["fulfillment"], ship_to, o["subtotal"], o["shipping"], o["tax"],
-                            o["total"], "yes" if o["fulfilled_at"] else ""])
+                            o["total"], "yes" if o["fulfilled_at"] else "", o.get("ready_on") or ""])
         return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="farm shop orders.csv"'})
 
     # ---- passes and hand-made codes
@@ -1930,7 +2186,15 @@ def create_app():
                     flash("{} should be a number.".format(k.replace("_", " ").capitalize()))
             flash("Shop settings saved.")
             return redirect(url_for("admin_settings"))
-        return render_template("admin/settings.html", pd_tax=playdate_settings().get("tax_rate", 6.475),
+        upcoming = [x for x in market_days() if x["date"] >= now().date()]
+        for x in upcoming:
+            x["orders"] = row("""SELECT COUNT(DISTINCT o.id) AS n FROM shop_orders o JOIN shop_order_lines l ON l.order_id = o.id
+                                 WHERE l.fulfillment='fmo' AND o.ready_on=? AND o.status='paid' AND o.test=0""", x["iso"])["n"]
+            x["closes"] = market_closes(x["date"])
+            x["closed"] = x["closes"] <= now()
+        return render_template("admin/settings.html", market_upcoming=upcoming, MARKET_HOURS=MARKET_HOURS,
+                               nice_close=lambda d: "{} at {}".format(short_day(d.date()), clock(d.strftime("%H:%M"))),
+                               pd_tax=playdate_settings().get("tax_rate", 6.475),
                                own_tax=row("SELECT value FROM shop_settings WHERE key='tax_rate'"),
                                stripe_mode=stripe_mode, stripe_webhook_set=bool(webhook_secret), stripe_events=STRIPE_EVENTS,
                                webhook_url=url_for("stripe_webhook", _external=True),
@@ -1954,6 +2218,64 @@ def create_app():
             save_setting("gift_card_photo", saved)
             flash("Gift card picture saved.")
         return redirect(url_for("admin_settings") + "#giftcard")
+
+    @app.post("/admin/settings/market")
+    @admin_required
+    def admin_settings_market():
+        """Market pickup (Nov 29, 2026): the market's name, where to find the farm there, when each day's orders close,
+        and the market days themselves (add one, add every Saturday through a date, change hours, switch off, remove)."""
+        f = request.form
+        s = settings()
+        save_setting("market_name", f.get("market_name", "").strip()[:80] or DEFAULT_SETTINGS["market_name"])
+        save_setting("market_where", f.get("market_where", "").strip()[:200])
+        try:
+            save_setting("market_cutoff_days", max(0, min(14, int(f.get("market_cutoff_days", "1") or 0))))
+        except ValueError:
+            flash("Orders close: the number of days should be a whole number.")
+            return redirect(url_for("admin_settings") + "#market")
+        cut = f.get("market_cutoff_time", "08:00").strip()
+        save_setting("market_cutoff_time", cut if re.fullmatch(r"\d{1,2}:\d{2}", cut) else "08:00")
+
+        def hhmm(v, default):
+            v = (v or "").strip()
+            return v if re.fullmatch(r"\d{1,2}:\d{2}", v) else default
+
+        today = now().date()
+        days = {}
+        for x in s.get("market_dates") or []:  # earlier days stay on file (orders point at them); the form shows upcoming ones
+            if str(x.get("date", "")) < today.isoformat():
+                days[x["date"]] = x
+        i = 0
+        while "d_date_{}".format(i) in f:
+            d = f.get("d_date_{}".format(i), "").strip()
+            if d and not f.get("d_remove_{}".format(i)):
+                days[d] = {"date": d, "start": hhmm(f.get("d_start_{}".format(i)), MARKET_HOURS[0]),
+                           "end": hhmm(f.get("d_end_{}".format(i)), MARKET_HOURS[1]), "off": not f.get("d_open_{}".format(i))}
+            i += 1
+        start, end = hhmm(f.get("new_start"), MARKET_HOURS[0]), hhmm(f.get("new_end"), MARKET_HOURS[1])
+        added = 0
+        try:
+            if f.get("new_date"):
+                d = dt.date.fromisoformat(f["new_date"])
+                if d.isoformat() not in days:
+                    days[d.isoformat()] = {"date": d.isoformat(), "start": start, "end": end, "off": False}
+                    added += 1
+            if f.get("saturdays_until"):
+                until = dt.date.fromisoformat(f["saturdays_until"])
+                d = today + dt.timedelta(days=(5 - today.weekday()) % 7)
+                n = 0
+                while d <= until and n < 60:
+                    if d.isoformat() not in days:
+                        days[d.isoformat()] = {"date": d.isoformat(), "start": start, "end": end, "off": False}
+                        added += 1
+                    d += dt.timedelta(days=7)
+                    n += 1
+        except ValueError:
+            flash("That date didn't look right.")
+            return redirect(url_for("admin_settings") + "#market")
+        save_setting("market_dates", [days[k] for k in sorted(days)])
+        flash("Saved market pickup." + (" Added {} market day{}.".format(added, "" if added == 1 else "s") if added else ""))
+        return redirect(url_for("admin_settings") + "#market")
 
     @app.post("/admin/settings/email")
     @admin_required
