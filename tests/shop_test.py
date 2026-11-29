@@ -1113,6 +1113,9 @@ ready = q("SELECT * FROM outbox WHERE recipient='mia@example.com' ORDER BY id DE
 check("'ready' email: friendly, formatted, with the market day", ready["subject"].endswith("is ready") and "Your order is ready!" in (ready.get("email_html") or "")
       and "ready to pick up at the market" in ready["body"] and "With love,\nThe Hill family" in ready["body"], ready["body"])
 
+check("the one-at-a-time hint isn't about books", "Want each one different?" in body(Client(wsgi.application).get("/shop/p/{}".format(orn["id"])))
+      and "books inscribed" not in body(Client(wsgi.application).get("/shop/p/{}".format(orn["id"]))))
+
 summary = {"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
            "total": len(results), "failures": failures}
 print(json.dumps(summary, indent=1))
