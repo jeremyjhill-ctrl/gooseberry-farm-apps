@@ -56,6 +56,21 @@
   {% for p in o.passes %}<div class="row between"><a href="{{ url_for('pass_page', code=p.code) }}"><b>{{ p.title }}</b> <span class="code">{{ pretty_code(p.code) }}</span></a><span class="muted">{{ 'for ' ~ p.gift_for if p.gift_for }}</span></div>{% endfor %}
 </section>
 {% endif %}
+{% if o.status == 'paid' %}
+<section class="card" id="refund">
+  {% if o.refunded_amount %}
+  <div class="row between"><span><span class="tag grey">Refunded {{ money(o.refunded_amount) }}</span> <span class="muted">marked {{ (o.refunded_at or '')[:10] }}; left out of the sales-tax report</span></span>
+    <form method="post" action="{{ url_for('admin_order_refunded', code=o.code) }}"><input type="hidden" name="undo" value="1"><button class="linkbtn">Remove the refund mark</button></form></div>
+  {% else %}
+  <details><summary style="font-weight:700;cursor:pointer">Refunded this order?</summary>
+    <form method="post" action="{{ url_for('admin_order_refunded', code=o.code) }}" style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+      <div class="muted">Make the refund itself in Stripe{% if stripe_link %} (<a href="{{ stripe_link }}" target="_blank" rel="noopener">open it</a>){% endif %}. Then mark it here, so the sales-tax report leaves it out. A partial refund takes off its share of the items, shipping and tax.</div>
+      <label style="max-width:240px">Amount refunded <input type="text" name="amount" inputmode="decimal" value="{{ '%.2f'|format(o.total) }}"></label>
+      <button class="btn ghost" style="align-self:flex-start">Mark refunded</button>
+    </form></details>
+  {% endif %}
+</section>
+{% endif %}
 <details class="card"><summary style="font-weight:700;cursor:pointer">Terms they agreed to ({{ (o.agreed_at or '')[:16].replace('T', ' ') }})</summary>
   {% for para in (o.agreed_terms or '').split('\n\n') %}<p style="margin:0;font-size:14px">{{ para }}</p>{% endfor %}</details>
 {% if o.test %}

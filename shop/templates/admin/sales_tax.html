@@ -1,0 +1,47 @@
+{% extends "admin/base.html" %}
+{% block title %}Sales tax{% endblock %}
+{% block body %}
+<div class="row between"><h1>Sales tax</h1>
+  <a class="btn ghost" href="{{ url_for('admin_sales_tax_csv', period=key) }}">Download spreadsheet</a></div>
+<form method="get" class="row" style="gap:8px;align-items:end">
+  <label style="max-width:320px">Period <select name="period" onchange="this.form.submit()">
+    <optgroup label="Quarters">{% for q in quarters %}<option value="{{ q }}" {{ 'selected' if q == key }}>{{ q.replace('-Q', ' quarter ') }}</option>{% endfor %}</optgroup>
+    {% if months %}<optgroup label="Months">{% for m in months %}<option value="{{ m }}" {{ 'selected' if m == key }}>{{ m }}</option>{% endfor %}</optgroup>{% endif %}
+  </select></label>
+  <noscript><button class="btn">Show</button></noscript>
+</form>
+<section class="card">
+  <h2>{{ label }}</h2>
+  <div class="muted">Farm shop orders paid in this period (test orders left out). Square's in-person sales aren't included: add Square's report for your full return.</div>
+  <div class="scroll"><table>
+    <tr><td>Gross sales <span class="muted">(items + shipping, before tax)</span></td><td class="num"><b>{{ money(t.gross) }}</b></td></tr>
+    <tr><td>Less shipping charges <span class="muted">(not taxed)</span></td><td class="num">− {{ money(t.shipping) }}</td></tr>
+    <tr><td>Less items shipped out of {{ home }} <span class="muted">(not taxed)</span></td><td class="num">− {{ money(t.out_of_state) }}</td></tr>
+    <tr><td>Less items not taxable</td><td class="num">− {{ money(t.not_taxable) }}</td></tr>
+    <tr style="border-top:2px solid var(--line)"><td><b>Taxable sales in {{ home }}</b></td><td class="num"><b>{{ money(t.taxable) }}</b></td></tr>
+    <tr><td><b>Sales tax collected</b> <span class="muted">(at {{ rate }}%)</span></td><td class="num"><b>{{ money(t.tax) }}</b></td></tr>
+  </table></div>
+  <div class="muted">{{ rows|length }} order{{ '' if rows|length == 1 else 's' }}.{% if t.refunded %} Refunds marked on orders ({{ money(t.refunded) }}) are already taken out of every line above.{% endif %}
+    Refunds are made in Stripe: mark them on the order's page here too, so they come off this report.</div>
+</section>
+{% if by_month %}
+<section class="card scroll">
+  <h2>By month</h2>
+  <table>
+    <tr><th>Month</th><th class="num">Gross sales</th><th class="num">Taxable sales</th><th class="num">Tax collected</th></tr>
+    {% for name, m in by_month %}<tr><td>{{ name }}</td><td class="num">{{ money(m.gross) }}</td><td class="num">{{ money(m.taxable) }}</td><td class="num">{{ money(m.tax) }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}
+<section class="card scroll">
+  <h2>Orders</h2>
+  <table>
+    <tr><th>Paid</th><th>Order</th><th class="num">Gross</th><th class="num">Taxable</th><th class="num">Tax</th></tr>
+    {% for r in rows %}<tr><td>{{ r.paid }}</td><td><a href="{{ url_for('admin_order', code=r.raw_code) }}" class="code">{{ r.code }}</a> <span class="muted">{{ r.name }}{% if r.state %} · ships to {{ r.state }}{% endif %}</span>{% if r.refunded %} <span class="tag grey">refunded {{ money(r.refunded) }}</span>{% endif %}</td>
+      <td class="num">{{ money(r.gross) }}</td><td class="num">{{ money(r.taxable) }}</td><td class="num">{{ money(r.tax) }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No paid orders in this period.</td></tr>{% endfor %}
+  </table>
+</section>
+<p class="muted">How it's counted: by the day each order was paid (like Square's reports). Items picked up, or shipped within {{ home }}, are taxed;
+  items shipped to another state aren't; shipping charges aren't. Have your accountant look over the first one against how you file.</p>
+{% endblock %}

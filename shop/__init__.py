@@ -21,6 +21,7 @@ Settings (environment variables):
   SHIPPO_API_KEY              shipping labels through Shippo (shippo_test_... practice, shippo_live_... real postage)
 """
 import base64
+from decimal import ROUND_HALF_UP, Decimal
 import struct
 import zlib
 import csv
@@ -1936,6 +1937,131 @@ def create_app():
                               "We can't wait to see you. Thank you again for supporting our family's small farm."])
         flash("Marked {}.".format("not done yet" if undo else "done"))
         return redirect(url_for("admin_order", code=o["code"]))
+
+    @app.post("/admin/orders/<code>/refunded")
+    @admin_required
+    def admin_order_refunded(code):
+        """Mark a refund made in Stripe (or in cash), so the sales-tax report leaves it out (Nov 29, 2026)."""
+        o = order_by_code(code)
+        if request.form.get("undo") == "1":
+            db().execute("UPDATE shop_orders SET refunded_amount=NULL, refunded_at='' WHERE id=?", (o["id"],))
+            flash("Refund mark removed.")
+            return redirect(url_for("admin_order", code=o["code"]))
+        try:
+            amt = round(float((request.form.get("amount") or "").replace("$", "").replace(",", "") or o["total"]), 2)
+        except ValueError:
+            amt = -1
+        if not 0 < amt <= float(o["total"]):
+            flash("The refund should be more than $0 and no more than the order total ({}).".format(money(o["total"])))
+            return redirect(url_for("admin_order", code=o["code"]) + "#refund")
+        db().execute("UPDATE shop_orders SET refunded_amount=?, refunded_at=? WHERE id=?", (amt, now().isoformat(), o["id"]))
+        flash("Marked {} refunded. The sales-tax report leaves it out.".format(money(amt)))
+        return redirect(url_for("admin_order", code=o["code"]))
+
+    # ---- sales-tax report (Nov 29, 2026)
+    def tax_periods():
+        """Quarters and months that have paid orders, newest first: [(key, label)]."""
+        days = [r["d"] for r in rows("SELECT DISTINCT SUBSTR(paid_at, 1, 7) AS d FROM shop_orders WHERE status='paid' AND test=0 AND paid_at IS NOT NULL")]
+        months = sorted({d for d in days if d}, reverse=True)
+        quarters = sorted({"{}-Q{}".format(m[:4], (int(m[5:7]) - 1) // 3 + 1) for m in months}, reverse=True)
+        this_q = "{}-Q{}".format(now().year, (now().month - 1) // 3 + 1)
+        if this_q not in quarters:
+            quarters.insert(0, this_q)
+        return quarters, months
+
+    def period_range(key):
+        """'2026-Q4' or '2026-11' -> (first day, last day, label)."""
+        m = re.fullmatch(r"(\d{4})-Q([1-4])", key or "")
+        if m:
+            y, qn = int(m.group(1)), int(m.group(2))
+            a = dt.date(y, 3 * qn - 2, 1)
+            b = (dt.date(y + (qn == 4), 1 if qn == 4 else 3 * qn + 1, 1) - dt.timedelta(days=1))
+            return a, b, "{} quarter {} ({:%b} 1 – {:%b} {})".format(y, qn, a, b, b.day)
+        m = re.fullmatch(r"(\d{4})-(\d{2})", key or "")
+        if m and 1 <= int(m.group(2)) <= 12:
+            a = dt.date(int(m.group(1)), int(m.group(2)), 1)
+            b = (a.replace(day=28) + dt.timedelta(days=4)).replace(day=1) - dt.timedelta(days=1)
+            return a, b, "{:%B %Y}".format(a)
+        return None
+
+    def tax_rows(a, b):
+        """Each real paid order in the period, split the way a sales-tax return asks: items Missouri taxes, items shipped
+        out of state, items that aren't taxable, shipping (not taxed), and the tax collected. A refund marked on the order
+        takes off its share of each part (a full refund takes off the whole order)."""
+        home = (settings().get("home_state") or "MO").upper()
+        out = []
+        for o in rows("""SELECT * FROM shop_orders WHERE status='paid' AND test=0 AND SUBSTR(paid_at, 1, 10) BETWEEN ? AND ?
+                         ORDER BY paid_at, id""", a.isoformat(), b.isoformat()):
+            taxable = out_of_state = not_taxable = 0.0
+            for l in rows("SELECT * FROM shop_order_lines WHERE order_id=?", o["id"]):
+                amt = float(l["unit_price"] or 0) * int(l["qty"] or 0)
+                if l["fulfillment"] == "ship" and (o["ship_state"] or "").upper() not in ("", home):
+                    out_of_state += amt
+                elif l["taxable"]:
+                    taxable += amt
+                else:
+                    not_taxable += amt
+            total = float(o["total"] or 0)
+            share = 1.0 - min(1.0, float(o["refunded_amount"] or 0) / total) if total else 1.0
+            r = {"code": fp.pretty_code(o["code"]), "raw_code": o["code"], "paid": (o["paid_at"] or "")[:10], "name": o["name"],
+                 "state": (o["ship_state"] or "").upper(), "refunded": float(o["refunded_amount"] or 0),
+                 "taxable": cents_up(taxable * share), "out_of_state": cents_up(out_of_state * share),
+                 "not_taxable": cents_up(not_taxable * share), "shipping": cents_up(float(o["shipping"] or 0) * share),
+                 "tax": cents_up(float(o["tax"] or 0) * share)}
+            r["gross"] = r["taxable"] + r["out_of_state"] + r["not_taxable"] + r["shipping"]
+            out.append(r)
+        return out
+
+    def cents_up(x):
+        """To the cent, half a cent rounding up (how people round money; Python's round() can go either way)."""
+        return float(Decimal(repr(x)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+    def tax_totals(rs):
+        keys = ("gross", "shipping", "out_of_state", "not_taxable", "taxable", "tax", "refunded")
+        return {k: round(sum(r[k] for r in rs), 2) for k in keys}
+
+    @app.get("/admin/reports/sales-tax")
+    @admin_required
+    def admin_sales_tax():
+        quarters, months = tax_periods()
+        key = request.args.get("period") or quarters[0]
+        rng = period_range(key)
+        if not rng:
+            abort(404)
+        a, b, label = rng
+        rs = tax_rows(a, b)
+        by_month = []
+        if key in quarters:
+            m = a
+            while m <= b:
+                mb = (m.replace(day=28) + dt.timedelta(days=4)).replace(day=1) - dt.timedelta(days=1)
+                by_month.append(("{:%B}".format(m), tax_totals([r for r in rs if m.isoformat() <= r["paid"] <= mb.isoformat()])))
+                m = mb + dt.timedelta(days=1)
+        return render_template("admin/sales_tax.html", key=key, label=label, rows=rs, t=tax_totals(rs), quarters=quarters, months=months,
+                               by_month=by_month, rate=settings()["tax_rate"], home=(settings().get("home_state") or "MO").upper())
+
+    @app.get("/admin/reports/sales-tax.csv")
+    @admin_required
+    def admin_sales_tax_csv():
+        rng = period_range(request.args.get("period", ""))
+        if not rng:
+            abort(404)
+        a, b, label = rng
+        out = io.StringIO()
+        w = csv.writer(out)
+        w.writerow(["Paid", "Order", "Customer", "Ship-to state", "Gross sales (items + shipping)", "Shipping (not taxed)",
+                    "Items shipped out of state (not taxed)", "Items not taxable", "Taxable sales", "Sales tax collected", "Refund marked"])
+        rs = tax_rows(a, b)
+        for r in rs:
+            w.writerow([r["paid"], r["code"], r["name"], r["state"], "{:.2f}".format(r["gross"]), "{:.2f}".format(r["shipping"]),
+                        "{:.2f}".format(r["out_of_state"]), "{:.2f}".format(r["not_taxable"]), "{:.2f}".format(r["taxable"]),
+                        "{:.2f}".format(r["tax"]), "{:.2f}".format(r["refunded"]) if r["refunded"] else ""])
+        t = tax_totals(rs)
+        w.writerow(["Total", "", "", "", "{:.2f}".format(t["gross"]), "{:.2f}".format(t["shipping"]), "{:.2f}".format(t["out_of_state"]),
+                    "{:.2f}".format(t["not_taxable"]), "{:.2f}".format(t["taxable"]), "{:.2f}".format(t["tax"]),
+                    "{:.2f}".format(t["refunded"]) if t["refunded"] else ""])
+        name = "farm shop sales tax {}.csv".format(request.args.get("period"))
+        return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="{}"'.format(name)})
 
     # ---- shipping labels (Shippo)
     def parse_box(text):

@@ -1131,6 +1131,76 @@ check("...and can be hidden, on the card and the product page", q("SELECT hide_l
       and shows() == (False, False), shows())
 check("the limit itself still applies", q("SELECT stock_limit FROM shop_products WHERE id=?", hat_["id"])[0]["stock_limit"] == 4)
 
+# ---------------------------------------------------------------- sales-tax report (Nov 29, 2026)
+c.post("/shop/admin/products/new?kind=item", data={"name": "Untaxed sticker", "price": "4", "can_pickup": "1"}, content_type="multipart/form-data")
+stk = q("SELECT * FROM shop_products WHERE name='Untaxed sticker'")[0]
+if stk["hidden"]:
+    c.post("/shop/admin/products/{}/toggle".format(stk["id"]))
+
+
+def tax_order(items, how=None, state=None, day="2025-02-10"):
+    g = Client(wsgi.application)
+    for pid, n in items:
+        if pid == DUO:
+            add_pass(g, DUO)
+        else:
+            g.post("/shop/cart/add", data={"product_id": pid, "qty": n})
+    data = {"name": "Tax Test", "email": "tax@example.com", "phone": "4175550199", "agree": "on", **owners(g)}
+    if how:
+        data["how"] = how
+    if state:
+        data.update(ship_line1="1 Main", ship_city="Town", ship_state=state, ship_zip="00001")
+    r = g.post("/shop/checkout", data=data)
+    code = loc(r).rstrip("/").split("/")[-1]
+    g.post("/shop/pay/" + code, data={"card": "4242 4242 4242 4242"})
+    qw("UPDATE shop_orders SET test=0, paid_at=? WHERE code=?", day + "T10:00:00-06:00", code)
+    return q("SELECT * FROM shop_orders WHERE code=?", code)[0]
+
+
+oA = tax_order([(signed["id"], 1)], how="pickup")                     # picked up: taxed
+oB = tax_order([(signed["id"], 1)], how="ship", state="MO")           # shipped in Missouri: taxed, plus shipping
+oC = tax_order([(signed["id"], 1)], how="ship", state="TX", day="2025-03-05")  # shipped out of state: not taxed
+oD = tax_order([(stk["id"], 2)])                                      # not taxable
+oE = tax_order([(DUO, 1)], day="2025-01-20")                          # a pass: taxed
+oX = tax_order([(signed["id"], 1)], how="pickup", day="2025-04-01")   # next quarter: not in this one
+pass_taxed = bool(q("SELECT taxable FROM shop_products WHERE id=?", DUO)[0]["taxable"])
+check("tax orders are as expected", oA["tax"] > 0 and oB["shipping"] > 0 and oB["tax"] > 0 and oC["tax"] == 0 and oD["tax"] == 0 and (oE["tax"] > 0) == pass_taxed,
+      [(o["subtotal"], o["shipping"], o["tax"]) for o in (oA, oB, oC, oD, oE)])
+rep = body(c.get("/shop/admin/reports/sales-tax?period=2025-Q1"))
+money2 = lambda x: ("${:,.2f}".format(x) if round(x, 2) != int(round(x, 2)) else "${:,.0f}".format(x))
+taxable = 35 + 35 + (20 if pass_taxed else 0)
+untaxed = 8 + (0 if pass_taxed else 20)
+gross = 35 + 35 + oB["shipping"] + 35 + oC["shipping"] + 8 + 20
+tax = oA["tax"] + oB["tax"] + oE["tax"]
+check("report: gross sales (items + shipping, before tax)", "<b>{}</b>".format(money2(gross)) in rep, (money2(gross), rep[rep.find("Gross sales"):rep.find("Gross sales") + 300]))
+check("report: shipping, out-of-state items and untaxed items come off", "− {}".format(money2(oB["shipping"] + oC["shipping"])) in rep
+      and "− $35" in rep and "− {}".format(money2(untaxed)) in rep)
+check("report: taxable sales and tax collected", "<b>{}</b>".format(money2(taxable)) in rep and "<b>{}</b>".format(money2(tax)) in rep, (taxable, tax))
+check("report: next quarter's order isn't in this one", "5 orders." in rep, rep[rep.find("order"):rep.find("order") + 200])
+check("report: month by month within the quarter", "January" in rep and "February" in rep and "March" in rep)
+c.post("/shop/admin/orders/{}/refunded".format(oA["code"]), data={"amount": "{:.2f}".format(oA["total"])})
+c.post("/shop/admin/orders/{}/refunded".format(oB["code"]), data={"amount": "{:.2f}".format(oB["total"] / 2)})
+refB = q("SELECT refunded_amount FROM shop_orders WHERE id=?", oB["id"])[0]["refunded_amount"]
+shareB = 1 - refB / oB["total"]
+rep2 = body(c.get("/shop/admin/reports/sales-tax?period=2025-Q1"))
+from decimal import ROUND_HALF_UP, Decimal
+up = lambda x: float(Decimal(repr(x)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+taxable2 = up(35 * shareB) + (20 if pass_taxed else 0)
+tax2 = up(oB["tax"] * shareB) + oE["tax"]
+check("a full refund comes off entirely, a half refund takes off half of each part",
+      "<b>{}</b>".format(money2(round(taxable2, 2))) in rep2 and "<b>{}</b>".format(money2(round(tax2, 2))) in rep2 and "already taken out" in rep2,
+      (taxable2, tax2, rep2[rep2.find("Taxable sales in"):rep2.find("Taxable sales in") + 400]))
+r = c.post("/shop/admin/orders/{}/refunded".format(oD["code"]), data={"amount": "999"})
+check("a refund over the total is refused", q("SELECT refunded_amount FROM shop_orders WHERE id=?", oD["id"])[0]["refunded_amount"] is None)
+c.post("/shop/admin/orders/{}/refunded".format(oA["code"]), data={"undo": "1"})
+check("the refund mark can be removed", q("SELECT refunded_amount FROM shop_orders WHERE id=?", oA["id"])[0]["refunded_amount"] is None)
+csvr = c.get("/shop/admin/reports/sales-tax.csv?period=2025-Q1")
+lines_ = csvr.data.decode().strip().splitlines()
+check("spreadsheet: one row per order plus a total", csvr.status_code == 200 and len(lines_) == 1 + 5 + 1 and lines_[-1].startswith("Total"), lines_[-1:])
+check("the report is staff-only", "/admin/login" in (loc(Client(wsgi.application).get("/shop/admin/reports/sales-tax")) or ""))
+check("test orders stay out", "tax@example.com" not in json.dumps(q("SELECT email FROM shop_orders WHERE test=1 AND email='tax@example.com'")))
+check("the period list offers quarters and months with sales", "2025-Q1" in rep and 'value="2025-02"' in rep)
+
 summary = {"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
            "total": len(results), "failures": failures}
 print(json.dumps(summary, indent=1))
