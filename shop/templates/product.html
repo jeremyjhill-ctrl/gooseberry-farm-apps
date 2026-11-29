@@ -64,7 +64,7 @@
       {% endif %}
     </form>
     {% if p.one_of_a_kind %}<div class="muted">There's only this one. Once it's sold, it's gone.</div>
-    {% elif p.left is not none and p.left <= 10 %}<div class="muted">Only {{ p.left }} left.</div>{% endif %}
+    {% elif p.left is not none and p.left <= 10 and not p.hide_left %}<div class="muted">Only {{ p.left }} left.</div>{% endif %}
     {% elif p.state == 'upcoming' %}<div class="warn">On sale {{ nice_when(p.page.starts_at) }}.</div>
     {% elif p.state == 'ended' %}<div class="warn">This sale has ended.</div>
     {% elif p.left == 0 %}<div class="warn">{{ 'This one has been sold.' if p.one_of_a_kind else 'Sold out.' }}</div>

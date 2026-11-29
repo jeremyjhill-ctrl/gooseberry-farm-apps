@@ -108,6 +108,8 @@
       <span><b>One of a kind</b>: there's just this one (a custom embroidered hat, say). Shoppers see a "One of a kind" tag instead of "Only 1 left", and it's sold one at a time.</span></label>{% endif %}
     <label data-stock>How many to sell (blank = no limit) <input type="number" name="stock_limit" min="0" value="{{ p.stock_limit if p.stock_limit is not none else '' }}"></label>
     <label data-stock>Most per order (blank = 10) <input type="number" name="per_order_limit" min="1" value="{{ p.per_order_limit if p.per_order_limit is not none else '' }}"></label>
+    <label class="inline" data-stock style="grid-column:1/-1"><input type="checkbox" name="hide_left" value="1" {{ 'checked' if p.hide_left }}>
+      <span>Don't show "Only 3 left" to shoppers <span class="muted">(handy for custom items: the limit still applies, and "Sold out" still shows when they're gone)</span></span></label>
     <script>
     (function () {  // a one-of-a-kind piece is always exactly one, so the two number boxes step aside
       var box = document.getElementById('one_of_a_kind');

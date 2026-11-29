@@ -1116,6 +1116,21 @@ check("'ready' email: friendly, formatted, with the market day", ready["subject"
 check("the one-at-a-time hint isn't about books", "Want each one different?" in body(Client(wsgi.application).get("/shop/p/{}".format(orn["id"])))
       and "books inscribed" not in body(Client(wsgi.application).get("/shop/p/{}".format(orn["id"]))))
 
+# ---------------------------------------------------------------- hiding "Only N left" (Nov 29, 2026)
+c.post("/shop/admin/products/new?kind=item", data={"name": "Stitched hat", "price": "30", "can_pickup": "1", "stock_limit": "4", "taxable": "on"},
+       content_type="multipart/form-data")
+hat_ = q("SELECT * FROM shop_products WHERE name='Stitched hat'")[0]
+if hat_["hidden"]:
+    c.post("/shop/admin/products/{}/toggle".format(hat_["id"]))
+shows = lambda: ("Only 4 left" in card_of(body(Client(wsgi.application).get("/shop/")), hat_["id"]),
+                 "Only 4 left." in body(Client(wsgi.application).get("/shop/p/{}".format(hat_["id"]))))
+check("'Only 4 left' shows by default", shows() == (True, True), shows())
+c.post("/shop/admin/products/{}".format(hat_["id"]), data={"name": "Stitched hat", "price": "30", "can_pickup": "1", "stock_limit": "4",
+       "taxable": "on", "hide_left": "1"}, content_type="multipart/form-data")
+check("...and can be hidden, on the card and the product page", q("SELECT hide_left FROM shop_products WHERE id=?", hat_["id"])[0]["hide_left"] == 1
+      and shows() == (False, False), shows())
+check("the limit itself still applies", q("SELECT stock_limit FROM shop_products WHERE id=?", hat_["id"])[0]["stock_limit"] == 4)
+
 summary = {"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
            "total": len(results), "failures": failures}
 print(json.dumps(summary, indent=1))

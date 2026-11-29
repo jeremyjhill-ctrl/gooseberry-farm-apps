@@ -14,7 +14,7 @@
       {% elif p.state == 'ended' %}<span class="tag grey">Sale ended</span>
       {% elif p.left == 0 %}<span class="tag red">{{ 'Sold' if p.one_of_a_kind else 'Sold out' }}</span>
       {% elif p.one_of_a_kind %}<span class="tag unique">One of a kind</span>
-      {% elif p.left is not none and p.left <= 10 %}<span class="tag amber">Only {{ p.left }} left</span>{% endif %}
+      {% elif p.left is not none and p.left <= 10 and not p.hide_left %}<span class="tag amber">Only {{ p.left }} left</span>{% endif %}
       {% if p.kind == 'pass' and p.season_label %}<span class="tag">{{ p.season_label }}</span>{% endif %}
       {% if p.kind == 'pass' or not p.methods %}<span class="tag">Electronic delivery</span>{% endif %}
       {% if 'ship' in p.methods %}<span class="tag">Shipping available</span>{% endif %}

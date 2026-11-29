@@ -214,6 +214,7 @@ def ensure_schema(con):
     add_column(con, "shop_products", "week_cap", "INTEGER")
     add_column(con, "shop_orders", "ready_on", "TEXT DEFAULT ''")
     add_column(con, "shop_orders", "pickup_when", "TEXT DEFAULT ''")
+    add_column(con, "shop_products", "hide_left", "INTEGER DEFAULT 0")  # don't show "Only 3 left" (a custom item, say)
     import farm_mail
     farm_mail.ensure_schema(con, add_column)  # email status on Admin > Messages (added Nov 21, 2026)
     if not con.execute("SELECT 1 FROM shop_settings WHERE key='seeded'").fetchone():

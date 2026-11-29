@@ -1658,6 +1658,7 @@ def create_app():
                 "valid_until": f.get("valid_until", "").strip(), "terms": f.get("terms", "").strip(),
                 "sort": num("sort", int) or 0, "photo_view": photo_view_from_form(f), "custom_fields": questions_from_form(f),
                 "fmo": 1 if f.get("fmo") and kind != "pass" else 0,
+                "hide_left": 1 if f.get("hide_left") else 0,
                 "lead_days": max(0, min(365, num("lead_days", int) or 0)) if kind != "pass" else 0,
                 "week_cap": (num("week_cap", int) if kind != "pass" and num("week_cap", int) not in (None, 0) else None),
             }
