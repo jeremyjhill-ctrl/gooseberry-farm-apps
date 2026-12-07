@@ -1,6 +1,6 @@
 # Delivering an update (notes for Claude)
 
-The code is owned by the "Booking App - Original Chat 1" chat (since Nov 20, 2026). The farm apps live in `Claude Projects/Farm Apps` on Jeremy's Mac and in the private GitHub repo
+The code is owned by the chat Jeremy started on Dec 7, 2026 (it took over from "Booking App - Original Chat 1"; see claude/handoff.md in the project). The farm apps live in `Claude Projects/Farm Apps` on Jeremy's Mac and in the private GitHub repo
 `gooseberry-farm-apps`, which Render deploys from. Jeremy publishes; Claude never pushes.
 
 1. Start from the current code: the Mac folder's `.publish-work/` is a git repo with the published history
