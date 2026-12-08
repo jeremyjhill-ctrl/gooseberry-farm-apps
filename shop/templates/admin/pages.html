@@ -7,9 +7,9 @@
 <form method="post" class="card" style="border:2px solid var(--green)">
   <h2>{{ 'Edit ' ~ current.title if current else 'New sale page' }}</h2>
   <input type="hidden" name="id" value="{{ current.id if current else '' }}">
-  <label>Title <input type="text" name="title" value="{{ current.title if current else '' }}" required placeholder="Black Friday 2026"></label>
-  <label>Web address ending (optional) <input type="text" name="slug" value="{{ current.slug if current else '' }}" placeholder="black-friday"></label>
-  <label>Intro <textarea name="intro" rows="3" placeholder="Our biggest sale of the year: pre-buy next spring's playdates and save.">{{ current.intro if current else '' }}</textarea></label>
+  <label>Title <input type="text" name="title" value="{{ current.title if current else '' }}" required placeholder="{{ 'Christmas sale' if STORE else 'Black Friday 2026' }}"></label>
+  <label>Web address ending (optional) <input type="text" name="slug" value="{{ current.slug if current else '' }}" placeholder="{{ 'christmas' if STORE else 'black-friday' }}"></label>
+  <label>Intro <textarea name="intro" rows="3" placeholder="{{ 'Last call before Christmas!' if STORE else "Our biggest sale of the year: pre-buy next spring's playdates and save." }}">{{ current.intro if current else '' }}</textarea></label>
   <div class="grid" style="grid-template-columns:1fr 1fr">
     <label>Opens (blank = now) <input type="datetime-local" name="starts_at" value="{{ (current.starts_at or '')[:16] if current else '' }}"></label>
     <label>Closes (blank = no end) <input type="datetime-local" name="ends_at" value="{{ (current.ends_at or '')[:16] if current else '' }}"></label>

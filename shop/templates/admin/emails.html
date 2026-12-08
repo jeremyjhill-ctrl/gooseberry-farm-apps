@@ -4,7 +4,7 @@
 <section class="card">
   <h1>Emails</h1>
   {% set svc = email_service() %}
-  <p class="muted" style="margin:0">Every email the shop writes (order receipts with pass links, "your order is ready"), newest first.
+  <p class="muted" style="margin:0">Every email the shop writes (order receipts{{ '' if STORE else ' with pass links' }}, "your order is ready"), newest first.
     {% if SS.shop_emails and svc[0] == 'resend' %}They're <b>sent for real</b>; each one shows whether it went out.
     {% else %}Shop emails are <b>not sent for real</b> right now: turn them on under <a href="{{ url_for('admin_settings') }}#email">Settings</a>.{% endif %}</p>
   {% if svc[0] == 'broken' %}<div class="flash err" role="alert">{{ svc[1] }}</div>{% endif %}

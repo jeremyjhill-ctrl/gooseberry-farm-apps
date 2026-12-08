@@ -16,6 +16,12 @@ One program, one server, several storefronts:
   (shippo_test_ for free practice labels). Return address and label size (4x6 or plain paper) in shop Settings;
   each shippable product has a packed weight and box size.
 
+- **Friends' shops** (`playdates/farm_stores.py`): the farm shop's code run again for a friend, with its own database
+  (`farm_apps_<key>`), photos folder, look and login checkbox. The first is **Charlotte's Threads** (Emily), at
+  charlottesthreads.gooseberrybridge.com and at `/charlottesthreads/` on the farm's address. Cards go through the farm's
+  Stripe (Stripe's messages all come to the farm's webhook, which passes hers on), the farm's tax rate applies, her sales
+  are on the farm's Sales tax report, and her Money page tallies what the farm owes her. `tests/store_test.py` covers it.
+
 - **Farm Baby Playdates** booking (`playdates/`): the booking app, unchanged except that it can also use the
   live server's database (`playdates/dbcompat.py`). Still in **test mode**: test card only, messages show in Admin > Messages.
 - **Mollie's Farmhouse Bakery** preorders (`bakery/`): its own pages, data, login, photos and Stripe keys.

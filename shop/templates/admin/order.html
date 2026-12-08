@@ -9,14 +9,14 @@
   {% if o.pay_note %}<div class="warn" role="alert">{{ o.pay_note }}</div>{% endif %}
   {% if o.status == 'paid' %}<div class="muted">Paid by {{ {'stripe': 'card through Stripe', 'test_card': 'the test card (no real money)', 'free': 'nothing: it was free'}.get(o.method, o.method or '') }}{% if stripe_link %} · <a href="{{ stripe_link }}" target="_blank" rel="noopener">See it in Stripe</a> (refunds are done there){% endif %}</div>{% endif %}
   <div class="sum">
-    {% from '_answers.html' import show_answers %}{% for l in o.lines %}<div><span>{{ l.qty }} × {{ l.name }} <span class="muted">({{ {'ship': 'ship', 'pickup': 'pick up at the farm', 'fmo': 'market pickup', 'pass': 'pass, electronic delivery', 'none': 'electronic delivery'}.get(l.fulfillment, '') }})</span>{{ show_answers(l) }}</span><span>{{ money(l.unit_price * l.qty) }}</span></div>{% endfor %}
+    {% from '_answers.html' import show_answers %}{% for l in o.lines %}<div><span>{{ l.qty }} × {{ l.name }} <span class="muted">({{ {'ship': 'ship', 'pickup': 'local pickup' if STORE else 'pick up at the farm', 'fmo': 'market pickup', 'pass': 'pass, electronic delivery', 'none': 'electronic delivery'}.get(l.fulfillment, '') }})</span>{{ show_answers(l) }}</span><span>{{ money(l.unit_price * l.qty) }}</span></div>{% endfor %}
     {% if o.shipping %}<div><span>Shipping</span><span>{{ money(o.shipping) }}</span></div>{% endif %}
     <div><span>Sales tax</span><span>{{ money(o.tax) }}</span></div>
     <div class="total"><span>Total</span><span>{{ money(o.total) }}</span></div>
   </div>
   {% for d in due_text(o) %}<div class="note"><b>{{ d }}</b></div>{% endfor %}
   {% if o.ship_line1 %}<div class="note"><b>Ship to</b><br>{{ o.ship_name }}<br>{{ o.ship_line1 }}{% if o.ship_line2 %}<br>{{ o.ship_line2 }}{% endif %}<br>{{ o.ship_city }}, {{ o.ship_state }} {{ o.ship_zip }}</div>{% endif %}
-  {% if o.status == 'paid' and o.ship_line1 and o.lines|selectattr('fulfillment', 'equalto', 'ship')|list %}
+  {% if not STORE and o.status == 'paid' and o.ship_line1 and o.lines|selectattr('fulfillment', 'equalto', 'ship')|list %}
   <div class="labels" id="labels">
     {% set active = labels|selectattr('status', 'equalto', 'bought')|list %}
     {% for lab in labels %}
@@ -45,8 +45,8 @@
   {% endif %}
   {% if o.status == 'paid' and o.lines|selectattr('fulfillment', 'in', ['ship', 'pickup', 'fmo'])|list %}
   <form method="post" action="{{ url_for('admin_order_fulfilled', code=o.code) }}" class="row">
-    {% if o.fulfilled_at %}<span class="tag">Done {{ o.fulfilled_at[:10] }}</span><input type="hidden" name="undo" value="1"><button class="linkbtn">Not done yet</button>
-    {% else %}<label class="inline"><input type="checkbox" name="tell" value="1" checked> <span>Email them</span></label><button class="btn">Mark {{ 'shipped' if o.ship_line1 else 'picked up / ready' }}</button>{% endif %}
+    {% if o.fulfilled_at %}<span class="tag">Done {{ o.fulfilled_at[:10] }}</span>{% if o.tracking %} <span class="muted">Tracking: {{ o.tracking }}</span>{% endif %}<input type="hidden" name="undo" value="1"><button class="linkbtn">Not done yet</button>
+    {% else %}{% if STORE and o.ship_line1 %}<label style="flex:1 1 100%">Tracking number or link (optional) <input type="text" name="tracking" maxlength="200" autocomplete="off"></label>{% endif %}<label class="inline"><input type="checkbox" name="tell" value="1" checked> <span>Email them</span></label><button class="btn">Mark {{ 'shipped' if o.ship_line1 else 'picked up / ready' }}</button>{% endif %}
   </form>
   {% endif %}
 </section>
@@ -56,15 +56,16 @@
   {% for p in o.passes %}<div class="row between"><a href="{{ url_for('pass_page', code=p.code) }}"><b>{{ p.title }}</b> <span class="code">{{ pretty_code(p.code) }}</span></a><span class="muted">{{ 'for ' ~ p.gift_for if p.gift_for }}</span></div>{% endfor %}
 </section>
 {% endif %}
-{% if o.status == 'paid' %}
+{% if STORE and o.status == 'paid' and not farm_staff() and not o.refunded_amount %}<p class="muted" style="margin:0">Need to refund this order? Ask Jeremy: refunds are made from the farm's card account.</p>{% endif %}
+{% if o.status == 'paid' and (not STORE or farm_staff() or o.refunded_amount) %}
 <section class="card" id="refund">
   {% if o.refunded_amount %}
-  <div class="row between"><span><span class="tag grey">Refunded {{ money(o.refunded_amount) }}</span> <span class="muted">marked {{ (o.refunded_at or '')[:10] }}; left out of the sales-tax report</span></span>
-    <form method="post" action="{{ url_for('admin_order_refunded', code=o.code) }}"><input type="hidden" name="undo" value="1"><button class="linkbtn">Remove the refund mark</button></form></div>
+  <div class="row between"><span><span class="tag grey">Refunded {{ money(o.refunded_amount) }}</span> <span class="muted">marked {{ (o.refunded_at or '')[:10] }}; {{ 'taken off the Money page' if STORE else 'left out of the sales-tax report' }}</span></span>
+    {% if not STORE or farm_staff() %}<form method="post" action="{{ url_for('admin_order_refunded', code=o.code) }}"><input type="hidden" name="undo" value="1"><button class="linkbtn">Remove the refund mark</button></form>{% endif %}</div>
   {% else %}
   <details><summary style="font-weight:700;cursor:pointer">Refunded this order?</summary>
     <form method="post" action="{{ url_for('admin_order_refunded', code=o.code) }}" style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
-      <div class="muted">Make the refund itself in Stripe{% if stripe_link %} (<a href="{{ stripe_link }}" target="_blank" rel="noopener">open it</a>){% endif %}. Then mark it here, so the sales-tax report leaves it out. A partial refund takes off its share of the items, shipping and tax.</div>
+      <div class="muted">Make the refund itself in Stripe{% if stripe_link %} (<a href="{{ stripe_link }}" target="_blank" rel="noopener">open it</a>){% endif %}. Then mark it here, so the {{ "sales-tax report and " ~ STORE.owner ~ "'s Money page leave" if STORE else 'sales-tax report leaves' }} it out. A partial refund takes off its share of the items, shipping and tax.</div>
       <label style="max-width:240px">Amount refunded <input type="text" name="amount" inputmode="decimal" value="{{ '%.2f'|format(o.total) }}"></label>
       <button class="btn ghost" style="align-self:flex-start">Mark refunded</button>
     </form></details>
@@ -76,7 +77,7 @@
 {% if o.test %}
 <details class="card"><summary style="font-weight:700;cursor:pointer">Delete this test order</summary>
   <form method="post" action="{{ url_for('admin_order_delete', code=o.code) }}" style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-    <div class="muted">Removes it for good, with its passes and practice labels.</div>
+    <div class="muted">Removes it for good{{ '' if STORE else ', with its passes and practice labels' }}.</div>
     <button class="btn ghost">Delete test order</button></form></details>
 {% endif %}
 {% endblock %}

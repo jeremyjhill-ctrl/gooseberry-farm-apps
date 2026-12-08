@@ -17,9 +17,9 @@
     {% if p.kind == 'pass' %}<p class="muted" style="margin:0">{{ p.season_label }}{% if p.valid_until %} · credits work through {{ nice_day(p.valid_until) }}{% endif %}.</p>
     <p class="muted" style="margin:0"><b>Electronic delivery.</b> Your pass is emailed right after you pay, with a QR code to show at the farm and a code to book playdates online. Buying it as a gift? Choose “Someone else” at checkout, and afterward you can print a gift card to put under the tree.</p>
     {% elif not p.methods %}<p class="muted" style="margin:0"><b>Electronic delivery.</b> Nothing to ship or pick up: the details come in your order email.</p>
-    {% elif p.methods == ['ship'] %}<p class="muted" style="margin:0">Ships to you: {{ money(p.ship_charge) }} shipping{% if SS.ship_extra_item %}, plus {{ money(SS.ship_extra_item) }} for each extra item in the same order{% endif %}.{% if SS.free_ship_over %} Free shipping on {{ money(SS.free_ship_over) }} or more.{% endif %}</p>
-    {% elif p.methods == ['pickup'] %}<p class="muted" style="margin:0">Pick up at the farm.</p>
-    {% elif p.methods == ['ship', 'pickup'] %}<p class="muted" style="margin:0">We can ship it to you ({{ money(p.ship_charge) }} shipping{% if SS.free_ship_over %}, free on {{ money(SS.free_ship_over) }} or more{% endif %}), or pick it up at the farm for free. You choose at checkout.</p>
+    {% elif p.methods == ['ship'] %}<p class="muted" style="margin:0">Ships to you{{ ' in the lower 48 states' if STORE }}: {{ money(p.ship_charge) }} shipping{% if SS.ship_extra_item %}, plus {{ money(SS.ship_extra_item) }} for each extra item in the same order{% endif %}.{% if SS.free_ship_over %} Free shipping on {{ money(SS.free_ship_over) }} or more.{% endif %}</p>
+    {% elif p.methods == ['pickup'] %}<p class="muted" style="margin:0">{{ 'Local pickup only. ' ~ SS.pickup_note if STORE else 'Pick up at the farm.' }}</p>
+    {% elif p.methods == ['ship', 'pickup'] %}<p class="muted" style="margin:0">{% if STORE %}Shipping is {{ money(p.ship_charge) }} in the lower 48 states{% if SS.free_ship_over %} (free on {{ money(SS.free_ship_over) }} or more){% endif %}, or arrange a local pickup for free. You choose at checkout.{% else %}We can ship it to you ({{ money(p.ship_charge) }} shipping{% if SS.free_ship_over %}, free on {{ money(SS.free_ship_over) }} or more{% endif %}), or pick it up at the farm for free. You choose at checkout.{% endif %}</p>
     {% else %}
     {% set ways = [] %}
     {% if 'ship' in p.methods %}{% set _ = ways.append('shipped to you (' ~ money(p.ship_charge) ~ ' shipping' ~ (', free on ' ~ money(SS.free_ship_over) ~ ' or more' if SS.free_ship_over else '') ~ ')') %}{% endif %}
@@ -42,7 +42,7 @@
           <input type="file" name="file_{{ loop.index0 }}" accept="image/*" {{ 'required' if q.required }}></label>
         <input type="hidden" name="photo_{{ loop.index0 }}">
         <img data-preview alt="Your photo" hidden style="max-width:220px;max-height:220px;border-radius:10px;object-fit:contain;background:#fff">
-        <div class="muted" style="font-size:14px" data-photo-note>A clear, well-lit photo works best. Only you and the farm can see it.</div>
+        <div class="muted" style="font-size:14px" data-photo-note>A clear, well-lit photo works best. Only you and {{ W.who }} can see it.</div>
       </div>
       {% else %}
       <label><span>{{ q.label }}{% if not q.required %} <span class="muted" style="font-weight:600">(optional)</span>{% endif %}</span>

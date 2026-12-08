@@ -3,7 +3,7 @@
 {% block wrapclass %}narrow{% endblock %}
 {% block body %}
 <section class="card" style="align-items:center;text-align:center">
-  <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#E8F0DD"/><path d="M20 33l8 8 16-17" fill="none" stroke="#2F5D3A" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="{{ ACCENT_TINT }}"/><path d="M20 33l8 8 16-17" fill="none" stroke="{{ ACCENT }}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <h1>Thank you, {{ o.name.split(' ')[0] }}!</h1>
   <p style="margin:0">We emailed your receipt{% if o.passes %} and your pass{{ 'es' if o.passes|length > 1 }}{% endif %} to {{ o.email }}.</p>
 </section>
@@ -28,6 +28,7 @@
   <div class="total"><span>Paid</span><span>{{ money(o.total) }}</span></div>
   {% if o.ship_line1 %}<div class="muted" style="display:block">Shipping to {{ o.ship_name }}, {{ o.ship_line1 }}{% if o.ship_line2 %}, {{ o.ship_line2 }}{% endif %}, {{ o.ship_city }}, {{ o.ship_state }} {{ o.ship_zip }}</div>{% endif %}
   {% if o.lines|selectattr('fulfillment', 'equalto', 'pickup')|list and not o.ready_on %}<div class="muted" style="display:block">{{ SS.pickup_note }}</div>{% endif %}
+  {% if o.tracking and o.fulfilled_at %}<div class="note" style="display:block">Shipped. Tracking: {% if o.tracking.startswith('http') %}<a href="{{ o.tracking }}" target="_blank" rel="noopener">track your package</a>{% else %}<b>{{ o.tracking }}</b>{% endif %}</div>{% endif %}
   {% for d in due_text(o) %}<div class="note" style="display:block"><b>{{ d }}</b></div>{% endfor %}
 </section>
 {% endblock %}

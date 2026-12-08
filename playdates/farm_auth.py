@@ -27,11 +27,13 @@ from zoneinfo import ZoneInfo
 from markupsafe import Markup, escape
 
 import dbcompat
+import farm_stores
 
 TZ = ZoneInfo("America/Chicago")
 COOKIE = "farm_login"
 LOGIN_DAYS = 30
-APPS = [("playdates", "Playdates"), ("shop", "Farm shop"), ("bakery", "Bakery"), ("logins", "Manage logins")]
+STORE_APPS = [(s["key"], s["name"]) for s in farm_stores.STORES]  # friends' shops: one checkbox each (Dec 8, 2026)
+APPS = [("playdates", "Playdates"), ("shop", "Farm shop"), ("bakery", "Bakery")] + STORE_APPS + [("logins", "Manage logins")]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS farm_users (
@@ -76,6 +78,9 @@ def ensure_schema():
     con = connect()
     try:
         con.executescript(SCHEMA)
+        import farm_passes
+        for key, _ in STORE_APPS:
+            farm_passes.add_column(con, "farm_users", "can_" + key, "INTEGER DEFAULT 0")
     finally:
         con.close()
 
@@ -276,12 +281,21 @@ def admin_urls(request):
     # The bakery's admin on this same address, so the farm login already covers it (Mollie's own address would ask
     # again: browsers keep logins separate per address). On Mollie's address itself, her admin is at its root.
     bakery = root + "#admin" if host in bakery_hosts or host.startswith("bakery.") else root + "bakery/#admin"
-    return {"playdates": playdates, "shop": shop, "bakery": bakery}
+    urls = {"playdates": playdates, "shop": shop, "bakery": bakery}
+    here = farm_stores.by_host(host)
+    if here:  # on a friend's address, the farm's admins are over on the farm's
+        farm = farm_stores.FARM_URL.rstrip("/") + "/"
+        urls = {"playdates": farm + "admin", "shop": farm + "shop/admin", "bakery": farm + "bakery/#admin"}
+        root = farm
+    for key, _ in STORE_APPS:  # on the farm's address a friend's shop is also at /<key>/, so the login covers it
+        urls[key] = request.host_url + "admin" if here and here["key"] == key else root + key + "/admin"
+    return urls
 
 
 def first_admin(user, script_root=""):
     """Where someone lands after logging in on the farm's address: the first admin their checkboxes allow."""
-    for key, path in (("playdates", "/admin"), ("shop", "/shop/admin"), ("bakery", "/bakery/#admin"), ("logins", "/account/logins")):
+    stores = tuple((key, "/{}/admin".format(key)) for key, _ in STORE_APPS)
+    for key, path in (("playdates", "/admin"), ("shop", "/shop/admin"), ("bakery", "/bakery/#admin")) + stores + (("logins", "/account/logins"),):
         if can(user, key):
             return path
     return "/account/password"
@@ -292,7 +306,7 @@ def admin_bar(request, here, logins_url, account_url, logout_url, legacy=False):
     u = current_user(request)
     links = []
     urls = admin_urls(request)
-    for key, label in APPS[:3]:
+    for key, label in APPS[:-1]:  # every admin; Manage logins is its own link below
         if (u and can(u, key)) or (legacy and key in ("playdates", "shop")):  # the shared password covers both farm admins
             style = "color:#fff;font-weight:800;text-decoration:none" if key == here else "color:#D9E8C6"
             links.append('<a href="{}" style="{}">{}</a>'.format(escape(urls[key]), style, escape(label)))
@@ -417,7 +431,8 @@ LOGINS = """<div class="row between"><h1>Logins</h1><a class="btn ghost small" h
       <label class="inline"><input type="checkbox" name="can_bakery" value="1"> <span>Also let me into Mollie's bakery admin</span></label>
       <label>Your password <input type="password" name="password" autocomplete="new-password" required minlength="10"></label>
     {% else %}
-      <div class="row">{% for key, label in apps %}<label class="inline"><input type="checkbox" name="can_{{ key }}" value="1" {{ 'checked' if key in ('playdates', 'shop') }}> <span>{{ label }}</span></label>{% endfor %}</div>
+      <div class="row">{% for key, label in apps %}<label class="inline"><input type="checkbox" name="can_{{ key }}" value="1"> <span>{{ label }}</span></label>{% endfor %}</div>
+      <p class="muted" style="margin:0">Tick only what this person should be able to open.</p>
       <label>Temporary password (they'll choose their own the first time they log in) <input type="text" name="password" autocomplete="off" required minlength="10" value="{{ suggestion }}"></label>
     {% endif %}
     <button class="btn">{{ 'Make my login' if setup else 'Add this person' }}</button>
@@ -448,7 +463,7 @@ LOGINS = """<div class="row between"><h1>Logins</h1><a class="btn ghost small" h
     </div>
   </form>
   {% endfor %}
-  <p class="muted" style="margin:0">One login covers everything; the boxes decide what each person can open. <b>Bakery</b> is Mollie's admin (she can also log in on her own site, with her branding). <b>Manage logins</b> lets someone use this page. Turning someone off, or deleting them, logs them out everywhere right away.</p>
+  <p class="muted" style="margin:0">One login covers everything; the boxes decide what each person can open. <b>Bakery</b> is Mollie's admin (she can also log in on her own site, with her branding).{% for s in friend_shops %} <b>{{ s }}</b> is a friend's shop: someone with only that box can't see anything of the farm's.{% endfor %} <b>Manage logins</b> lets someone use this page. Turning someone off, or deleting them, logs them out everywhere right away.</p>
 </section>
 {% endif %}"""
 
@@ -611,10 +626,10 @@ def add_pages(app, brand="Gooseberry Bridge Farm", color="#2F5D3A", farm=True, d
                     perms = {k: 1 if f.get("can_" + k) else 0 for k, _ in APPS}
                     if setup:
                         perms.update(playdates=1, shop=1, logins=1)
-                    uid = run("""INSERT INTO farm_users(email, name, pw_hash, can_playdates, can_shop, can_bakery, can_logins,
-                                 active, must_change, created_at) VALUES (?,?,?,?,?,?,?,1,?,?)""",
-                              email, name, hash_password(pw), perms["playdates"], perms["shop"], perms["bakery"], perms["logins"],
-                              0 if setup else 1, now().isoformat())
+                    keys = [k for k, _ in APPS]
+                    uid = run("INSERT INTO farm_users(email, name, pw_hash, {}, active, must_change, created_at) VALUES (?,?,?,{},1,?,?)".format(
+                                  ", ".join("can_" + k for k in keys), ",".join("?" * len(keys))),
+                              email, name, hash_password(pw), *([perms[k] for k in keys] + [0 if setup else 1, now().isoformat()]))
                     if setup:
                         resp = redirect(url_for("account_logins"))
                         return set_cookie(resp, request, start_login(user_by_id(uid)))
@@ -629,8 +644,8 @@ def add_pages(app, brand="Gooseberry Bridge Farm", color="#2F5D3A", farm=True, d
                     perms = {k: 1 if f.get("can_" + k) else 0 for k, _ in APPS}
                     if uid == me["id"]:
                         perms["logins"] = 1  # you can't lock yourself out of this page
-                    run("UPDATE farm_users SET can_playdates=?, can_shop=?, can_bakery=?, can_logins=? WHERE id=?",
-                        perms["playdates"], perms["shop"], perms["bakery"], perms["logins"], uid)
+                    keys = [k for k, _ in APPS]
+                    run("UPDATE farm_users SET {} WHERE id=?".format(", ".join("can_{}=?".format(k) for k in keys)), *([perms[k] for k in keys] + [uid]))
                     msgs.append("Saved {}'s access.".format(u["name"]))
                 elif act in ("off", "on"):
                     if uid == me["id"]:
@@ -668,7 +683,7 @@ def add_pages(app, brand="Gooseberry Bridge Farm", color="#2F5D3A", farm=True, d
                         end_all_logins(uid)
                         msgs.append("Set a temporary password for {}. They'll choose their own when they log in.".format(u["name"]))
         return page("Logins", LOGINS, msgs, setup=not any_accounts(), people=users(), me=current_user(request) or {"id": 0},
-                    apps=APPS, suggestion=suggestion(), back_url=request.script_root + default_next)
+                    apps=APPS, friend_shops=[label for _, label in STORE_APPS], suggestion=suggestion(), back_url=request.script_root + default_next)
 
 
 # ---------------------------------------------------------------- hooking into each app

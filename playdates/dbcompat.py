@@ -24,36 +24,40 @@ REPLACE_KEYS = {"settings": "key", "day_overrides": "date", "stopped_days": "dat
 ID_TABLES = {"bookings", "payments", "outbox",
              "shop_credit_types", "shop_pages", "shop_products", "shop_product_credits", "shop_orders",
              "shop_order_lines", "shop_passes", "shop_pass_credits", "shop_pass_uses", "farm_users", "shop_labels", "shop_ship_profiles",
-             "shop_visits"}
+             "shop_visits", "store_payouts"}
 
-_pg_url = None
+_pg_urls = {}
 
 
 def using_postgres():
     return bool(os.environ.get("DATABASE_URL"))
 
 
-def connect(sqlite_path, **sqlite_kwargs):
+def connect(sqlite_path, store="", create=True, **sqlite_kwargs):
+    """store: a friend's shop (see farm_stores.py), which has a database of its own ("farm_apps_<key>").
+    create=False: don't make the database if it isn't there yet; returns None instead (for backups)."""
     if not using_postgres():
         return sqlite3.connect(sqlite_path, **sqlite_kwargs)
-    return PgConnection(_farm_url())
+    url = _farm_url(store, create)
+    return PgConnection(url) if url else None
 
 
-def _farm_url():
+def _farm_url(store="", create=True):
     """DATABASE_URL points at the Postgres server; the farm apps use their own database on it."""
-    global _pg_url
-    if _pg_url:
-        return _pg_url
+    if store in _pg_urls:
+        return _pg_urls[store]
     import psycopg
     from psycopg import conninfo, sql
 
     base = os.environ["DATABASE_URL"]
-    name = os.environ.get("FARM_DB_NAME", "farm_apps")
+    name = os.environ.get("FARM_DB_NAME", "farm_apps") + ("_" + store if store else "")
     with psycopg.connect(base, autocommit=True) as con:
         if not con.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
+            if not create:
+                return None
             con.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    _pg_url = conninfo.make_conninfo(base, dbname=name)
-    return _pg_url
+    _pg_urls[store] = conninfo.make_conninfo(base, dbname=name)
+    return _pg_urls[store]
 
 
 class Row(tuple):

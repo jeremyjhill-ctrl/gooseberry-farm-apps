@@ -74,7 +74,7 @@ class ConsoleMail:
         _log('\n'.join(lines))
         return True
 
-    def send_result(self, to, subject, text, html=None):
+    def send_result(self, to, subject, text, html=None, name=None, reply_to=None):
         self.send(to, subject, text, html)
         return 'console', 'No email service is connected here, so nothing was sent.'
 
@@ -112,8 +112,11 @@ class ResendMail:
     def send(self, to, subject, text, html=None):
         return self.send_result(to, subject, text, html)[0] == 'sent'
 
-    def send_result(self, to, subject, text, html=None):
-        """('sent', id) if it was accepted. Otherwise, with a reason in the log:
+    def send_result(self, to, subject, text, html=None, name=None, reply_to=None):
+        """name: a friend's shop's name to show as the sender (the address stays the farm's own, which is the one Resend
+        trusts). reply_to: where replies should go instead.
+
+        ('sent', id) if it was accepted. Otherwise, with a reason in the log:
           ('limit', why)  Resend's daily or monthly quota is used up: try again after it resets
           ('retry', why)  a passing problem (Resend busy or down, the connection dropped): try again soon
           ('failed', why) something trying again won't fix (a bad address, a revoked key)
@@ -124,13 +127,15 @@ class ResendMail:
         us nothing either.
         """
         payload = {
-            'from': self.sender,
+            'from': named_sender(self.sender, name),
             'to': [to] if isinstance(to, str) else list(to),
             'subject': subject,
             'text': text,
         }
         if html:
             payload['html'] = html
+        if reply_to:
+            payload['reply_to'] = reply_to
 
         request = urllib.request.Request(
             self.ENDPOINT,
@@ -174,11 +179,19 @@ class MemoryMail:
     def send(self, to, subject, text, html=None):
         return self.send_result(to, subject, text, html)[0] == 'sent'
 
-    def send_result(self, to, subject, text, html=None):
+    def send_result(self, to, subject, text, html=None, name=None, reply_to=None):
         if self.refuse_with:
             return self.refuse_with
-        self.sent.append({'to': to, 'subject': subject, 'text': text, 'html': html})
+        self.sent.append({'to': to, 'subject': subject, 'text': text, 'html': html, 'name': name, 'reply_to': reply_to})
         return 'sent', 'memory'
+
+
+def named_sender(sender, name):
+    """"Farm <hello@x.com>" + "Charlotte's Threads" -> "Charlotte's Threads <hello@x.com>"."""
+    if not name:
+        return sender
+    address = sender.split('<', 1)[-1].rstrip('>').strip()
+    return '{} <{}>'.format(re.sub(r'[<>@",;:\\\r\n]', '', name).strip(), address)
 
 
 def classify_refusal(status, detail):

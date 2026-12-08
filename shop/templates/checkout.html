@@ -15,7 +15,7 @@
   <label>Email <input type="email" name="email" autocomplete="email" value="{{ f.get('email', '') }}" required>
     <span class="muted" style="font-weight:600;font-size:14px">Your receipt{{ ' and passes go' if passes else ' goes' }} here.</span></label>
   {% set pickup_always = t.market_always or (lines|selectattr('product.methods', 'equalto', ['pickup'])|list) %}
-  <label>Mobile phone <span class="muted" style="font-weight:600" data-phone-note>{{ "(so we can text you when it's ready)" if pickup_always else '(optional)' }}</span>
+  <label>Mobile phone <span class="muted" style="font-weight:600" data-phone-note>{{ W.phone if pickup_always else '(optional)' }}</span>
     <input type="tel" name="phone" autocomplete="tel" value="{{ f.get('phone', '') }}" {{ 'required' if pickup_always }}></label>
 
   {% if passes %}
@@ -44,7 +44,7 @@
   <p class="muted" style="margin:0">For {{ choosers|join(', ') }}:</p>
   {% for h in t.options %}
   <label class="inline"><input type="radio" name="how" value="{{ h }}" required {{ 'checked' if t.how == h }} {{ 'disabled' if h == 'fmo' and not markets }}>
-    <span>{{ labels[h] }} {% if h == 'ship' %}(+{{ money(t.flat) }}){% else %}(free){% endif %}
+    <span>{{ labels[h] }} {% if h == 'ship' %}(+{{ money(t.flat) }}{{ ', lower 48 states' if STORE }}){% else %}(free){% endif %}
     {% if h == 'fmo' and not markets %}<span class="muted">: no market days open right now</span>{% endif %}</span></label>
   {% endfor %}
   {% endif %}
@@ -61,7 +61,7 @@
   <div class="note" style="font-size:15px" data-ready {{ 'hidden' if t.market or t.market_always }}>
     {% for p in made %}<div><b>{{ p.name }}</b> is made to order and takes at least {{ p.lead_days }} day{{ '' if p.lead_days == 1 else 's' }}.</div>{% endfor %}
     <div data-ready-ship {{ 'hidden' if t.how != 'ship' and not t.ship_always }}>It'll ship around <b>{{ short_day(ready) }}</b>.</div>
-    <div data-ready-pickup {{ 'hidden' if t.how == 'ship' or (t.ship_always and not t.choice) }}>It'll be ready around <b>{{ short_day(ready) }}</b>. We'll text you when it is.</div>
+    <div data-ready-pickup {{ 'hidden' if t.how == 'ship' or (t.ship_always and not t.choice) }}>It'll be ready around <b>{{ short_day(ready) }}</b>. We'll {{ 'be in touch' if STORE else 'text you' }} when it is.</div>
   </div>
   {% endif %}
   {% if t.ships or t.choice %}
@@ -73,7 +73,8 @@
   <label>Apt, suite (optional) <input type="text" name="ship_line2" autocomplete="shipping address-line2" value="{{ f.get('ship_line2', '') }}"></label>
   <div class="grid" style="grid-template-columns:2fr 1fr 1fr">
     <label>City <input type="text" name="ship_city" autocomplete="shipping address-level2" value="{{ f.get('ship_city', '') }}"></label>
-    <label>State <input type="text" name="ship_state" autocomplete="shipping address-level1" maxlength="2" value="{{ f.get('ship_state', '') }}" placeholder="MO" style="text-transform:uppercase"></label>
+    {% if STORE %}<label>State <select name="ship_state" autocomplete="shipping address-level1"><option value=""></option>{% for st in LOWER_48 %}<option {{ 'selected' if f.get('ship_state') == st }}>{{ st }}</option>{% endfor %}</select></label>
+    {% else %}<label>State <input type="text" name="ship_state" autocomplete="shipping address-level1" maxlength="2" value="{{ f.get('ship_state', '') }}" placeholder="MO" style="text-transform:uppercase"></label>{% endif %}
     <label>ZIP <input type="text" name="ship_zip" autocomplete="shipping postal-code" inputmode="numeric" value="{{ f.get('ship_zip', '') }}"></label>
   </div>
   </div>
@@ -126,7 +127,7 @@
     if (md) { md.hidden = !market; md.querySelector('select').required = market; }
     var phone = document.querySelector('input[name=phone]');
     phone.required = pickup;
-    document.querySelector('[data-phone-note]').textContent = pickup ? "(so we can text you when it's ready)" : '(optional)';
+    document.querySelector('[data-phone-note]').textContent = pickup ? {{ W.phone|tojson }} : '(optional)';
     var rd = document.querySelector('[data-ready]');
     if (rd) {
       rd.hidden = market || !how;

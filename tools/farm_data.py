@@ -23,6 +23,52 @@ def server_tables(con):
     return [r[0] for r in rows]
 
 
+def copy_tables(src, dest, only=None):
+    """Copies every table both sides have, then checks the row counts match. Returns {table: rows}."""
+    local = {r[0] for r in dest.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    counts = {}
+    for t in server_tables(src):
+        if only and t not in only:
+            continue
+        rows = [dict(r) for r in src.execute("SELECT * FROM {}".format(t))]
+        if t not in local:
+            print("  note: skipped unknown table {} ({} rows)".format(t, len(rows)))
+            continue
+        have = {r[1] for r in dest.execute("PRAGMA table_info({})".format(t))}
+        dest.execute("DELETE FROM {}".format(t))
+        for r in rows:
+            cols = [c for c in r if c in have]
+            dest.execute("INSERT INTO {}({}) VALUES ({})".format(t, ", ".join(cols), ", ".join("?" * len(cols))), [r[c] for c in cols])
+        counts[t] = len(rows)
+    dest.commit()
+    for t, n in counts.items():
+        got = dest.execute("SELECT COUNT(*) FROM {}".format(t)).fetchone()[0]
+        if got != n:
+            raise RuntimeError("{}: server has {} rows, backup has {}".format(t, n, got))
+    return counts
+
+
+def backup_friends(folder, url):
+    """Friends' shops (farm_stores.py) have a database each. Returns {shop name: rows in all}."""
+    import farm_stores
+    os.environ.pop("DATABASE_URL", None)
+    os.environ["FARM_DATA_DIR"] = folder
+    sys.path.insert(0, ROOT)
+    import shop
+    for s in farm_stores.STORES:  # make each one's empty tables the normal way
+        shop.create_app(s, farm=shop.create_app())
+    os.environ["DATABASE_URL"] = url
+    out = {}
+    for s in farm_stores.STORES:
+        src = dbcompat.connect("", store=s["key"], create=False)
+        if src is None:
+            continue  # not on the server yet
+        dest = sqlite3.connect(os.path.join(folder, s["key"] + ".db"))
+        out[s["name"]] = sum(copy_tables(src, dest).values())
+        dest.close(); src.close()
+    return out
+
+
 def backup():
     """Copies everything on the live server into plain SQLite files on this Mac.
 
@@ -66,6 +112,7 @@ def backup():
             if got != n:
                 raise RuntimeError("{}: server has {} rows, backup has {}".format(t, n, got))
         pd.close(); bk.close(); src.close()
+        friends = backup_friends(folder, url)
     except BaseException:
         import shutil
         shutil.rmtree(folder, ignore_errors=True)  # a half-written backup is worse than none
@@ -73,6 +120,8 @@ def backup():
         raise
     print("Saved {}".format(folder))
     print("  " + ", ".join("{} {}".format(n, t) for t, n in sorted(counts.items())))
+    for name, n in friends.items():
+        print("  {}: {} rows".format(name, n))
     print(folder)  # last line: the folder, for the Backup file to offer opening it
 
 

@@ -4,7 +4,7 @@
 {% block body %}
 <div class="warn" style="font-weight:800;text-align:center">TEST MODE · Stand-in for Stripe · No real card is charged</div>
 <section class="card">
-  <div class="muted">Gooseberry Bridge Farm</div>
+  <div class="muted">{{ SITE }}</div>
   <div style="font-size:30px;font-weight:700">{{ money(o.total) }}</div>
   <div class="sum" style="font-size:14px">
     {% from '_answers.html' import show_answers %}{% for l in o.lines %}<div><span>{{ l.qty }} × {{ l.name }}{{ show_answers(l) }}</span><span>{{ money(l.unit_price * l.qty) }}</span></div>{% endfor %}

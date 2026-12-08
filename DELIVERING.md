@@ -49,3 +49,10 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   plus a local pretend-Shippo web server for the real connection code). Stripe and Shippo aren't reachable from
   Claude's workspace, so all checks use stand-ins; the live proof is Jeremy's test purchase / practice label.
 
+
+## Friends' shops (Dec 8, 2026)
+- `shop/create_app(store, farm)` runs the farm shop's code for a friend (`playdates/farm_stores.py`). In templates, `STORE` is
+  None for the farm. A change to the farm shop changes friends' shops too: new farm-only pages go in `STORE_OFF`
+  (shop/__init__.py), and new admin menu items need an `{% if not STORE %}`.
+- Friends never get the farm's Stripe dashboard, Shippo, refunds, tax rate or other people's orders.
+- `tests/store_test.py` (also on Postgres). Publish runs it.

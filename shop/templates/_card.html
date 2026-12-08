@@ -18,7 +18,7 @@
       {% if p.kind == 'pass' and p.season_label %}<span class="tag">{{ p.season_label }}</span>{% endif %}
       {% if p.kind == 'pass' or not p.methods %}<span class="tag">Electronic delivery</span>{% endif %}
       {% if 'ship' in p.methods %}<span class="tag">Shipping available</span>{% endif %}
-      {% if 'pickup' in p.methods %}<span class="tag">Farm pickup</span>{% endif %}
+      {% if 'pickup' in p.methods %}<span class="tag">{{ W.pickup_tag }}</span>{% endif %}
       {% if 'fmo' in p.methods %}<span class="tag">Market pickup</span>{% endif %}
       {% if p.lead_days or p.week_cap %}<span class="tag">Made to order</span>{% endif %}
     </div>

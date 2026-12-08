@@ -7,7 +7,7 @@
 {% for e in errors %}<div class="flash" style="border-color:var(--red)">{{ e }}</div>{% endfor %}
 {% if sold_count %}<div class="note">{{ sold_count }} sold already. Changes apply to new sales only; passes already sold keep what they were sold with.</div>{% endif %}
 <form method="post" class="card" enctype="multipart/form-data">
-  <label>Name <input type="text" name="name" value="{{ p.name or '' }}" required placeholder="{{ 'Spring Family Pass' if kind == 'pass' else 'The Preserver’s Garden (signed)' }}"></label>
+  <label>Name <input type="text" name="name" value="{{ p.name or '' }}" required placeholder="{{ 'Spring Family Pass' if kind == 'pass' else ('Cable-knit beanie' if STORE else 'The Preserver’s Garden (signed)') }}"></label>
   <div class="grid" style="grid-template-columns:1fr 1fr">
     <label>Price <input type="text" name="price" inputmode="decimal" value="{{ p.price|plain }}" required placeholder="120"></label>
     <label>"Value" price (optional) <input type="text" name="value_price" inputmode="decimal" value="{{ p.value_price|plain }}" placeholder="150"></label>
@@ -31,23 +31,23 @@
   {% else %}
   <div style="display:flex;flex-direction:column;gap:8px">
     <b style="font-size:14px">How it gets to them</b>
-    <label class="inline"><input type="checkbox" name="can_ship" value="1" {{ 'checked' if p.fulfillment in ('ship', 'both') }}> <span>Can be shipped (adds the flat shipping charge)</span></label>
-    <label class="inline"><input type="checkbox" name="can_pickup" value="1" {{ 'checked' if p.fulfillment in ('pickup', 'both') }}> <span>Can be picked up at the farm</span></label>
-    <label class="inline"><input type="checkbox" name="fmo" value="1" {{ 'checked' if p.fmo }}> <span>Can be picked up at the {{ SS.market_name }} <span class="muted">(the buyer picks a market day; set the days in Settings &gt; Market pickup)</span></span></label>
+    <label class="inline"><input type="checkbox" name="can_ship" value="1" {{ 'checked' if p.fulfillment in ('ship', 'both') }}> <span>Can be shipped ({{ 'to the lower 48 states; ' if STORE }}adds the {{ 'shipping charge' if STORE else 'flat shipping charge' }})</span></label>
+    <label class="inline"><input type="checkbox" name="can_pickup" value="1" {{ 'checked' if p.fulfillment in ('pickup', 'both') }}> <span>{{ 'Local pickup (you arrange it with the buyer)' if STORE else 'Can be picked up at the farm' }}</span></label>
+    {% if not STORE %}<label class="inline"><input type="checkbox" name="fmo" value="1" {{ 'checked' if p.fmo }}> <span>Can be picked up at the {{ SS.market_name }} <span class="muted">(the buyer picks a market day; set the days in Settings &gt; Market pickup)</span></span></label>{% endif %}
     <div class="muted">Tick more than one and the buyer chooses at checkout. Tick none for <b>electronic delivery</b> (nothing to ship or pick up; the buyer just gets the order email).</div>
     <b style="font-size:14px;margin-top:6px">Made to order</b>
     <div class="grid" style="grid-template-columns:repeat(2,minmax(0,220px));gap:8px">
       <label>Takes at least (days) <input type="number" name="lead_days" min="0" max="365" step="1" inputmode="numeric" value="{{ p.lead_days or '' }}" placeholder="0"></label>
       <label>Most per week <input type="number" name="week_cap" min="1" step="1" inputmode="numeric" value="{{ p.week_cap or '' }}" placeholder="No limit"></label>
     </div>
-    <div class="muted">For things made after they're ordered (a painted ornament, an embroidered hat). Buyers can only choose market days at least that many days out, and only weeks that still have room. Shipping and farm pickup orders are given the first week with room and told about when it'll be ready. Leave both blank for things already made.</div>
+    <div class="muted">{% if STORE %}For things you make after they're ordered. Buyers are told about when it'll be ready. Leave both blank for things already made.{% else %}For things made after they're ordered (a painted ornament, an embroidered hat). Buyers can only choose market days at least that many days out, and only weeks that still have room. Shipping and farm pickup orders are given the first week with room and told about when it'll be ready. Leave both blank for things already made.{% endif %}</div>
     {% set w = p.ship_weight_oz or 0 %}{% set bx = (p.ship_box or '').split('x') %}
     <div class="shipsize" style="display:flex;flex-direction:column;gap:6px">
       <label style="max-width:420px">Shipping profile <select name="ship_profile_id">
         <option value="">Standard shipping ({{ money(SS.shipping_flat) }})</option>
         {% for pr in profiles %}<option value="{{ pr.id }}" {{ 'selected' if p.ship_profile_id == pr.id }}>{{ pr.name }} ({{ money(pr.price) }})</option>{% endfor %}</select></label>
-      <div class="muted">What the buyer pays to ship it, and which box the label uses. Set profiles up in Settings &gt; Shipping.</div>
-      <b style="font-size:14px">Packed for shipping <span class="muted" style="font-weight:400">(weigh it boxed up, once; a box size here overrides the profile's box)</span></b>
+      <div class="muted">What the buyer pays to ship it{{ '' if STORE else ', and which box the label uses' }}. Set profiles up in Settings &gt; Shipping.</div>
+      {% if not STORE %}<b style="font-size:14px">Packed for shipping <span class="muted" style="font-weight:400">(weigh it boxed up, once; a box size here overrides the profile's box)</span></b>
       <div class="grid" style="grid-template-columns:repeat(2,minmax(0,140px));gap:8px">
         <label>Pounds <input type="number" name="ship_lb" min="0" step="1" inputmode="numeric" value="{{ (w // 16)|int if w else '' }}"></label>
         <label>Ounces <input type="number" name="ship_oz" min="0" step="0.1" inputmode="decimal" value="{{ '%g'|format(w % 16) if w else '' }}"></label>
@@ -56,7 +56,7 @@
         <label>Length (in) <input type="number" name="box_l" min="0" step="0.1" inputmode="decimal" value="{{ bx[0] if bx|length == 3 else '' }}"></label>
         <label>Width (in) <input type="number" name="box_w" min="0" step="0.1" inputmode="decimal" value="{{ bx[1] if bx|length == 3 else '' }}"></label>
         <label>Height (in) <input type="number" name="box_h" min="0" step="0.1" inputmode="decimal" value="{{ bx[2] if bx|length == 3 else '' }}"></label>
-      </div>
+      </div>{% endif %}
     </div>
   </div>
   {% endif %}
@@ -69,7 +69,7 @@
       <div class="muted" data-fill-only>This is how it looks on the shop. Drag the photo to choose what shows.</div>
       <div class="row">
         <label class="inline"><input type="radio" name="photo_fit" value="fill" {{ 'checked' if v.fit == 'fill' }}> <span>Fill the box</span></label>
-        <label class="inline"><input type="radio" name="photo_fit" value="whole" {{ 'checked' if v.fit == 'whole' }}> <span>Show the whole photo (good for book covers)</span></label>
+        <label class="inline"><input type="radio" name="photo_fit" value="whole" {{ 'checked' if v.fit == 'whole' }}> <span>Show the whole photo {{ '' if STORE else '(good for book covers)' }}</span></label>
       </div>
       <label data-fill-only style="max-width:340px">Zoom <input type="range" name="photo_zoom" min="1" max="3" step="0.05" value="{{ v.zoom }}"></label>
       <div class="row">
@@ -85,16 +85,16 @@
   <div style="display:flex;flex-direction:column;gap:10px">
     <b style="font-size:14px">Questions for the buyer</b>
     <div class="muted">Optional. Each question shows a box on the product page above Add to cart, for example
-      <i>How would you like it inscribed?</i>, or a photo upload (<i>A photo of your pet</i>). Their answers and photos appear on the order, the receipt email and the orders spreadsheet.</div>
+      <i>{{ 'What color would you like?' if STORE else 'How would you like it inscribed?' }}</i>, or a photo upload{% if not STORE %} (<i>A photo of your pet</i>){% endif %}. Their answers and photos appear on the order, the receipt email and the orders spreadsheet.</div>
     {% set qs = questions(p) %}
     {% for i in range(3) %}{% set q = qs[i] if i < qs|length else {} %}
     <div class="card" style="padding:12px;gap:8px">
       <label>Question {{ i + 1 }} <input type="text" name="q_label_{{ i }}" maxlength="200" value="{{ q.label or '' }}"
-        placeholder="{{ 'How would you like it inscribed?' if i == 0 else 'Leave blank for no question' }}"></label>
+        placeholder="{{ ('What color would you like?' if STORE else 'How would you like it inscribed?') if i == 0 else 'Leave blank for no question' }}"></label>
       <div class="row">
         <label class="inline"><input type="radio" name="q_long_{{ i }}" value="0" {{ 'checked' if not q.long and not q.photo }}> <span>One line</span></label>
         <label class="inline"><input type="radio" name="q_long_{{ i }}" value="1" {{ 'checked' if q.long }}> <span>A bigger box (a few sentences)</span></label>
-        <label class="inline"><input type="radio" name="q_long_{{ i }}" value="photo" {{ 'checked' if q.photo }}> <span>A photo (say, of the pet to paint)</span></label>
+        <label class="inline"><input type="radio" name="q_long_{{ i }}" value="photo" {{ 'checked' if q.photo }}> <span>A photo{{ '' if STORE else ' (say, of the pet to paint)' }}</span></label>
         <label class="inline"><input type="checkbox" name="q_req_{{ i }}" value="1" {{ 'checked' if q.required }}> <span>They must answer</span></label>
       </div>
     </div>
@@ -105,7 +105,7 @@
       {% for pg in pages %}<option value="{{ pg.id }}" {{ 'selected' if p.page_id == pg.id }}>{{ pg.title }}</option>{% endfor %}</select></label>
   <div class="grid" style="grid-template-columns:1fr 1fr">
     {% if kind != 'pass' %}<label class="inline" style="grid-column:1/-1"><input type="checkbox" name="one_of_a_kind" value="1" id="one_of_a_kind" {{ 'checked' if p.one_of_a_kind }}>
-      <span><b>One of a kind</b>: there's just this one (a custom embroidered hat, say). Shoppers see a "One of a kind" tag instead of "Only 1 left", and it's sold one at a time.</span></label>{% endif %}
+      <span><b>One of a kind</b>: there's just this one ({{ 'a hat you won’t make again' if STORE else 'a custom embroidered hat' }}, say). Shoppers see a "One of a kind" tag instead of "Only 1 left", and it's sold one at a time.</span></label>{% endif %}
     <label data-stock>How many to sell (blank = no limit) <input type="number" name="stock_limit" min="0" value="{{ p.stock_limit if p.stock_limit is not none else '' }}"></label>
     <label data-stock>Most per order (blank = 10) <input type="number" name="per_order_limit" min="1" value="{{ p.per_order_limit if p.per_order_limit is not none else '' }}"></label>
     <label class="inline" data-stock style="grid-column:1/-1"><input type="checkbox" name="hide_left" value="1" {{ 'checked' if p.hide_left }}>
@@ -119,9 +119,9 @@
     })();
     </script>
   </div>
-  <label>Extra terms the buyer agrees to (optional) <textarea name="terms" rows="2" placeholder="Flower picking depends on the weather and may end early.">{{ p.terms or '' }}</textarea></label>
+  <label>Extra terms the buyer agrees to (optional) <textarea name="terms" rows="2" placeholder="{{ '' if STORE else 'Flower picking depends on the weather and may end early.' }}">{{ p.terms or '' }}</textarea></label>
   <label style="max-width:340px">Order on the page (lower numbers first) <input type="number" name="sort" value="{{ p.sort or 0 }}"></label>
-  <label class="inline"><input type="checkbox" name="taxable" {{ 'checked' if p.taxable }}> <span>Charge sales tax</span></label>
+  {% if not STORE %}<label class="inline"><input type="checkbox" name="taxable" {{ 'checked' if p.taxable }}> <span>Charge sales tax</span></label>{% endif %}
   <label class="inline"><input type="checkbox" name="hidden" {{ 'checked' if p.hidden }}> <span><b>Hidden</b> (customers can't see or buy it)</span></label>
   <button class="btn big">Save</button>
 </form>

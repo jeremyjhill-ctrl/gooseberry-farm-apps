@@ -3,13 +3,13 @@
 <h1 style="margin:0 0 6px;font-size:24px;line-height:1.25;color:#1E2A20">Thank you, {{ first }}!</h1>
 {% for para in thanks %}<p style="margin:0 0 12px">{{ para }}</p>{% endfor %}
 
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 6px;border-top:2px solid #2F5D3A">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 6px;border-top:2px solid {{ ACCENT }}">
   <tr><td colspan="2" style="padding:12px 0 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#4F5A51;font-weight:bold">
     Your order · <span style="font-family:Menlo,Consolas,monospace;letter-spacing:.04em">{{ code }}</span></td></tr>
   {% for l in items %}
   <tr><td style="padding:8px 0;border-bottom:1px solid #EEEFE8;vertical-align:top">{{ l.qty }} × <b>{{ l.name }}</b>
       {% if l.note %}<div style="font-size:14px;color:#4F5A51">{{ l.note }}</div>{% endif %}
-      {% for a in l.answers %}<div style="font-size:14px;color:#4F5A51">{{ a.q }}: {% if a.url %}<a href="{{ a.url }}" style="color:#2F5D3A">see your photo</a>{% else %}{{ a.a }}{% endif %}</div>{% endfor %}</td>
+      {% for a in l.answers %}<div style="font-size:14px;color:#4F5A51">{{ a.q }}: {% if a.url %}<a href="{{ a.url }}" style="color:{{ ACCENT }}">see your photo</a>{% else %}{{ a.a }}{% endif %}</div>{% endfor %}</td>
     <td align="right" style="padding:8px 0 8px 10px;border-bottom:1px solid #EEEFE8;vertical-align:top;white-space:nowrap">{{ l.amount }}</td></tr>
   {% endfor %}
   {% if shipping %}<tr><td style="padding:6px 0;color:#4F5A51">Shipping</td><td align="right" style="padding:6px 0;color:#4F5A51">{{ shipping }}</td></tr>{% endif %}
@@ -18,7 +18,7 @@
     <td align="right" style="padding:8px 0;font-weight:bold;font-size:18px;border-top:1px solid #E2E4DA">{{ total }}</td></tr>
 </table>
 
-{% for d in due %}<p style="margin:12px 0;padding:12px 14px;background:#E8F0DD;border-radius:10px"><b>{{ d }}</b></p>{% endfor %}
+{% for d in due %}<p style="margin:12px 0;padding:12px 14px;background:{{ ACCENT_TINT }};border-radius:10px"><b>{{ d }}</b></p>{% endfor %}
 {% if pickup_note %}<p style="margin:12px 0">{{ pickup_note }}</p>{% endif %}
 {% if ship_to %}<p style="margin:12px 0"><b>We'll ship to:</b><br>{% for x in ship_to %}{{ x }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
 
@@ -37,7 +37,7 @@
     </td></tr>
 </table>
 {% endfor %}
-<p style="margin:6px 0 0;font-size:15px">{{ booking_link_text }} <a href="{{ booking_url }}" style="color:#2F5D3A;font-weight:bold">{{ booking_host }}</a></p>
+<p style="margin:6px 0 0;font-size:15px">{{ booking_link_text }} <a href="{{ booking_url }}" style="color:{{ ACCENT }};font-weight:bold">{{ booking_host }}</a></p>
 {% endif %}
 
 {{ button(order_url, 'See your order') }}

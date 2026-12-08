@@ -2,8 +2,8 @@
 {% block title %}Products{% endblock %}
 {% block body %}
 <div class="row between"><h1>Products</h1>
-  <div class="row"><a class="btn" href="{{ url_for('admin_product', kind='pass') }}">+ New pass bundle</a><a class="btn ghost" href="{{ url_for('admin_product', kind='item') }}">+ New product</a></div></div>
-<p class="muted" style="margin:0">A <b>pass bundle</b> gives the buyer a pass with credits (playdates, admissions, flower picking...). A <b>product</b> is a thing: the book, a t-shirt, something to pick up.</p>
+  <div class="row">{% if not STORE %}<a class="btn" href="{{ url_for('admin_product', kind='pass') }}">+ New pass bundle</a>{% endif %}<a class="btn {{ '' if STORE else 'ghost' }}" href="{{ url_for('admin_product', kind='item') }}">+ New product</a></div></div>
+{% if not STORE %}<p class="muted" style="margin:0">A <b>pass bundle</b> gives the buyer a pass with credits (playdates, admissions, flower picking...). A <b>product</b> is a thing: the book, a t-shirt, something to pick up.</p>{% endif %}
 <section class="card scroll">
 <table>
   <tr><th>Name</th><th>Where</th><th class="num">Price</th><th class="num">Sold</th><th>Status</th><th></th></tr>
@@ -19,7 +19,7 @@
       <form method="post" action="{{ url_for('admin_product_copy', pid=p.id) }}"><button class="btn ghost" style="min-height:36px">Copy</button></form>
     </td>
   </tr>
-  {% else %}<tr><td colspan="6" class="muted">No products yet. Start with a pass bundle.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="6" class="muted">No products yet.{{ '' if STORE else ' Start with a pass bundle.' }}</td></tr>{% endfor %}
 </table>
 </section>
 {% endblock %}

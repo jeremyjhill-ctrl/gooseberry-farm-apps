@@ -49,6 +49,7 @@ import farm_auth as fa  # noqa: E402  (personal logins)
 import farm_build  # noqa: E402  (the "Build 1a2b3c4" line at the bottom of each page)
 import farm_passes as fp  # noqa: E402
 import farm_shippo  # noqa: E402  (shipping labels)
+import farm_stores  # noqa: E402  (shops the farm hosts for friends)
 
 try:
     import qrcode
@@ -106,6 +107,50 @@ DEFAULT_SETTINGS = {
     "email_signoff": "With thanks from our family to yours,\nThe Gooseberry Bridge Farm family",
 }
 ORDER_ALERT_SPARE = 10   # a new-order email never uses the day's last 10 emails: customers' receipts come first
+
+# ---------------------------------------------------------------- friends' shops (Dec 8, 2026; see playdates/farm_stores.py)
+STORE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER,
+  channel TEXT NOT NULL, recipient TEXT, subject TEXT, body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS store_payouts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  paid_on TEXT NOT NULL,               -- the day the farm paid the friend
+  amount REAL NOT NULL,
+  how TEXT DEFAULT '',                 -- "Venmo", "check 1204"
+  created_at TEXT, created_by TEXT
+)
+"""
+LOWER_48 = ("AL AZ AR CA CO CT DE DC FL GA ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX "
+            "UT VT VA WA WV WI WY").split()  # where friends' shops ship (and Washington, DC)
+STORE_EMAILS_PER_DAY = 20  # out of Resend's free 100 a day, which the farm (40) and Pasture Keeper share
+STRIPE_FEE_GUESS = (0.029, 0.30)  # until Stripe says what it actually charged
+# Parts of the farm shop a friend's shop doesn't have. (The sales-tax report and refunds are the farm's job.)
+STORE_OFF = {"pass_page", "pass_print", "pass_qr", "pass_card", "pass_card_style", "pass_use", "pass_undo", "pass_adjust", "pass_edit",
+             "gift_card_sample", "admin_credits", "admin_credit_season", "admin_credit_remove", "admin_passes", "admin_pass_new",
+             "admin_scan", "admin_label", "admin_label_buy", "admin_label_print", "admin_label_void", "admin_settings_labels",
+             "admin_settings_market", "admin_settings_gift_card", "admin_sales_tax", "admin_sales_tax_csv", "stripe_webhook"}
+
+
+def store_defaults(store):
+    """A friend's shop starts with these settings; they change them on their Settings page."""
+    return {
+        "shop_name": store["name"],
+        "intro": store["intro"],
+        "shop_hidden_message": "{} isn't open just yet. Please check back soon!".format(store["name"]),
+        "terms": "All sales are final.",
+        "pickup_note": "{} will be in touch to arrange your local pickup.".format(store["owner"]),
+        "contact_email": store.get("email", ""),   # where customers' questions, replies and new-order emails go
+        "receipt_thanks": "Thank you so much for your order! Each piece is made by hand, and your support means the world to me.",
+        "email_signoff": "With thanks,\n" + store["owner"],
+        "shop_emails": True,
+        "email_daily_limit": STORE_EMAILS_PER_DAY,
+    }
+
+
 LABEL_SIZES = {"PDF_4x6": "4×6 label printer", "PDF": "Plain paper (8.5×11)"}
 
 
@@ -114,11 +159,21 @@ def money(x):
     return "${:,.2f}".format(x) if round(x, 2) != int(round(x, 2)) else "${:,.0f}".format(x)
 
 
-def create_app():
+def create_app(store=None, farm=None):
+    """The farm's shop; or, with `store` (an entry in farm_stores.STORES), a friend's shop: the same code with its own
+    database, photos, look and login, selling through the farm (`farm`, the farm's own shop app)."""
+    defaults = dict(DEFAULT_SETTINGS, **store_defaults(store)) if store else DEFAULT_SETTINGS
+    store_key = store["key"] if store else ""
+    photo_dir = "stores/{}/".format(store_key) if store else "shop/"  # in the R2 bucket
+    # Words that differ: where a pickup happens, and who "us" is.
+    W = {"pickup_tag": "Local pickup", "at": "locally", "who": store["owner"], "pickup": "Arrange local pickup",
+         "phone": "(so {} can arrange your pickup)".format(store["owner"])} if store else \
+        {"pickup_tag": "Farm pickup", "at": "at the farm", "who": "the farm", "pickup": "Pick it up at the farm",
+         "phone": "(so we can text you when it's ready)"}
     data_dir = os.environ.get("FARM_DATA_DIR") or os.path.join(os.path.dirname(HERE), "data")
-    uploads = os.path.join(data_dir, "shop_uploads")
+    uploads = os.path.join(data_dir, store_key + "_uploads" if store else "shop_uploads")
     os.makedirs(uploads, exist_ok=True)
-    db_path = os.environ.get("PLAYDATE_DB") or os.path.join(data_dir, "playdates.db")
+    db_path = os.path.join(data_dir, store_key + ".db") if store else (os.environ.get("PLAYDATE_DB") or os.path.join(data_dir, "playdates.db"))
     password = os.environ.get("ADMIN_PASSWORD", "playdate")
     r2 = None
     r2_bucket = os.environ.get("R2_BUCKET", "")
@@ -139,8 +194,8 @@ def create_app():
 
     app = Flask(__name__, static_folder="static", static_url_path="/static", template_folder="templates")
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
-    app.secret_key = (os.environ.get("SECRET_KEY") or "local-test-only-change-me") + ":shop"
-    app.config.update(SESSION_COOKIE_NAME="shop_session", SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+    app.secret_key = (os.environ.get("SECRET_KEY") or "local-test-only-change-me") + ":" + (store_key or "shop")
+    app.config.update(SESSION_COOKIE_NAME=(store_key or "shop") + "_session", SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                       PERMANENT_SESSION_LIFETIME=dt.timedelta(days=30), MAX_CONTENT_LENGTH=12 * 1024 * 1024,
                       # Photos arrive as text inside the form; Flask 3.1 otherwise refuses form fields over 500 KB.
                       MAX_FORM_MEMORY_SIZE=12 * 1024 * 1024,
@@ -155,12 +210,19 @@ def create_app():
 
     # ------------------------------------------------------------ database
     def connect():
-        con = dbcompat.connect(db_path, timeout=15, isolation_level=None)
+        con = dbcompat.connect(db_path, store=store_key, timeout=15, isolation_level=None)
         con.row_factory = sqlite3.Row
         return con
 
     con = connect()
+    if store:
+        con.executescript(STORE_SCHEMA)
     fp.ensure_schema(con)
+    if store:
+        fp.add_column(con, "shop_orders", "stripe_fee", "INTEGER")  # cents Stripe kept, for the Money page
+        fp.add_column(con, "shop_orders", "tracking", "TEXT DEFAULT ''")  # friends ship from home and type the tracking number in
+        for k in ("shop_emails", "email_daily_limit"):  # the email code reads these two straight from the database
+            con.execute("INSERT OR IGNORE INTO shop_settings(key, value) VALUES (?, ?)", (k, json.dumps(defaults[k])))
     if stripe_mode != "live" and not con.execute("SELECT 1 FROM shop_settings WHERE key='orders_tagged_test'").fetchone():
         # Everything ordered before the shop took real money was a test: tag it once (Nov 21, 2026).
         con.execute("UPDATE shop_orders SET test=1")
@@ -192,13 +254,15 @@ def create_app():
         return dt.datetime.now(fp.TZ).replace(microsecond=0)
 
     def settings():
-        s = dict(DEFAULT_SETTINGS)
+        s = dict(defaults)
         for r in db().execute("SELECT key, value FROM shop_settings"):
             try:
                 s[r["key"]] = json.loads(r["value"])
             except ValueError:
                 s[r["key"]] = r["value"]
-        if s.get("tax_rate") in (None, ""):
+        if store:
+            s["tax_rate"] = farm_tax_rate()  # the farm is the seller, so it's always the farm's rate
+        elif s.get("tax_rate") in (None, ""):
             pd = playdate_settings()
             s["tax_rate"] = float(pd.get("tax_rate", 6.475))
         return s
@@ -206,7 +270,27 @@ def create_app():
     def save_setting(key, value):
         db().execute("INSERT OR REPLACE INTO shop_settings(key, value) VALUES (?, ?)", (key, json.dumps(value)))
 
+    def farm_tax_rate():
+        if "_farm_tax_rate" not in g:
+            with farm.app_context():
+                rate = farm.extensions["farm_shop"]["settings"]()["tax_rate"]
+            g._farm_tax_rate = rate
+        return g._farm_tax_rate
+
+    def farm_staff():
+        """Someone from the farm (they can open the farm's own shop admin)."""
+        return fa.can(fa.current_user(request), "shop")
+
+    def identity(con):
+        """Who a friend's emails are from, and where replies go. None for the farm: its emails are simply its own."""
+        if not store:
+            return None
+        return {"name": farm_mail.shop_setting(con, "shop_name", defaults["shop_name"]),
+                "reply_to": farm_mail.shop_setting(con, "contact_email", defaults["contact_email"]) or None}
+
     def playdate_settings():
+        if store:
+            return {"booking_hidden": True}  # no playdates here
         out = {}
         for r in db().execute("SELECT key, value FROM settings"):
             try:
@@ -220,6 +304,8 @@ def create_app():
 
     # ------------------------------------------------------------ helpers
     def is_admin():
+        if store:
+            return fa.can(fa.current_user(request), store_key)  # personal logins only, never a shared password
         if fa.accounts_for("shop"):
             return fa.can(fa.current_user(request), "shop")
         return session.get("shop_admin") is True  # shared password, until someone has a personal login for the shop
@@ -455,7 +541,7 @@ def create_app():
 
     def method_label(how, s=None):
         s = s or settings()
-        return {"ship": "Ship it to me", "pickup": "Pick it up at the farm", "fmo": "Pick it up at the " + s["market_name"]}.get(how, "")
+        return {"ship": "Ship it to me", "pickup": W["pickup"], "fmo": "Pick it up at the " + s["market_name"]}.get(how, "")
 
     def clock(hhmm):
         """'09:00' -> '9am', '13:30' -> '1:30pm'."""
@@ -550,7 +636,7 @@ def create_app():
             return
         cur = db().execute("""INSERT INTO outbox(booking_id, channel, recipient, subject, body, created_at, email_html)
                               VALUES (NULL, 'email', ?, ?, ?, ?, ?)""", (to, subject, body, now().isoformat(), html or ""))
-        farm_mail.deliver(db(), cur.lastrowid, "shop", spare=spare)  # records sent / waiting / not sent on the message
+        farm_mail.deliver(db(), cur.lastrowid, "shop", spare=spare, identity=identity(db()))  # records sent / waiting / not sent on the message
 
     def save_photo(data_url):
         m = re.match(r"^data:image/(jpeg|png|webp);base64,(.+)$", data_url or "", re.S)
@@ -559,7 +645,7 @@ def create_app():
         name = secrets.token_hex(6) + "." + ("jpg" if m.group(1) == "jpeg" else m.group(1))
         data = base64.b64decode(m.group(2))
         if r2:
-            r2.put_object(Bucket=r2_bucket, Key="shop/" + name, Body=data, ContentType="image/" + m.group(1))
+            r2.put_object(Bucket=r2_bucket, Key=photo_dir + name, Body=data, ContentType="image/" + m.group(1))
         else:
             with open(os.path.join(uploads, name), "wb") as f:
                 f.write(data)
@@ -576,7 +662,7 @@ def create_app():
         name = secrets.token_hex(16) + "." + kind
         ctype = "image/" + ("jpeg" if kind == "jpg" else kind)
         if r2:
-            r2.put_object(Bucket=r2_bucket, Key="shop/custom/" + name, Body=data, ContentType=ctype)
+            r2.put_object(Bucket=r2_bucket, Key=photo_dir + "custom/" + name, Body=data, ContentType=ctype)
         else:
             os.makedirs(os.path.join(uploads, "custom"), exist_ok=True)
             with open(os.path.join(uploads, "custom", name), "wb") as fh:
@@ -641,7 +727,7 @@ def create_app():
         if o.get("ready_on") and "fmo" not in hows:
             d = dt.date.fromisoformat(o["ready_on"][:10])
             if "pickup" in hows:
-                out.append("Ready around {}. We'll text you when it is.".format(short_day(d)))
+                out.append("Ready around {}. We'll {} when it is.".format(short_day(d), "be in touch" if store else "text you"))
             if "ship" in hows:
                 out.append("Ships around {}.".format(short_day(d)))
         return out
@@ -655,8 +741,17 @@ def create_app():
     app.jinja_env.globals.update(money=money, nice_day=fp.nice_day, nice_when=nice_when, pretty_code=fp.pretty_code,
                                  booking_url=booking_url, is_admin=is_admin, photo_view=photo_view,
                                  questions=questions, answers_of=answers_of, short_day=short_day, due_text=due_text,
-                                 method_label=method_label,
-                                 build_footer=farm_build.footer)
+                                 method_label=method_label, W=W, STORE=store, SITE=store["name"] if store else "Gooseberry Bridge Farm",
+                                 ACCENT=store["colors"]["main"] if store else "#2F5D3A",
+                                 ACCENT_TINT=store["colors"]["tint"] if store else "#E8F0DD",
+                                 farm_staff=farm_staff, LOWER_48=LOWER_48,
+                                 # A friend's customers see a plain page; the friend sees the build number in the admin.
+                                 build_footer=(lambda: farm_build.footer() if "/admin" in request.path else "") if store else farm_build.footer)
+
+    @app.before_request
+    def not_in_a_friends_shop():
+        if store and request.endpoint in STORE_OFF:
+            abort(404)
 
     @app.context_processor
     def inject():
@@ -707,7 +802,7 @@ def create_app():
         if not r2:
             return send_from_directory(uploads, name, max_age=30 * 24 * 3600)
         try:
-            obj = r2.get_object(Bucket=r2_bucket, Key="shop/" + name)
+            obj = r2.get_object(Bucket=r2_bucket, Key=photo_dir + name)
         except Exception:  # noqa: BLE001
             abort(404)
         return Response(obj["Body"].read(), mimetype=obj.get("ContentType") or "image/jpeg",
@@ -724,7 +819,7 @@ def create_app():
             resp.cache_control.public = False
             return resp
         try:
-            obj = r2.get_object(Bucket=r2_bucket, Key="shop/custom/" + name)
+            obj = r2.get_object(Bucket=r2_bucket, Key=photo_dir + "custom/" + name)
         except Exception:  # noqa: BLE001
             abort(404)
         return Response(obj["Body"].read(), mimetype=obj.get("ContentType") or "image/jpeg", headers=headers)
@@ -842,7 +937,8 @@ def create_app():
             if t["market"] and not market_day:
                 errors.append("Please choose the market day you'll pick up your order.")
             if (t["market"] or t["farm"]) and not phone:
-                errors.append("Please add a mobile number so we can text you when it's ready.")
+                errors.append("Please add a mobile number so {} can arrange your pickup.".format(store["owner"]) if store else
+                              "Please add a mobile number so we can text you when it's ready.")
             if not t["ships"]:
                 ship = {k: "" for k in ship}  # picking up: don't keep an address they may have started typing
             if not name:
@@ -851,6 +947,8 @@ def create_app():
                 errors.append("Please enter a valid email so we can send your order.")
             if t["ships"] and not (ship["line1"] and ship["city"] and ship["state"] and ship["zip"]):
                 errors.append("Please fill in the shipping address.")
+            elif t["ships"] and store and ship["state"].upper() not in LOWER_48:
+                errors.append("Sorry, we only ship to the lower 48 states." + (" You can choose local pickup instead." if "pickup" in t["options"] else ""))
             if not f.get("agree"):
                 errors.append("Please agree to the terms.")
             # Who each pass is for (set on the pass page; can be changed here).
@@ -963,6 +1061,8 @@ def create_app():
         return o
 
     # ------------------------------------------------------------ paying
+    app_tag = "store:" + store_key if store else "farm-shop"  # on every Stripe payment, so the two can be told apart
+
     def cents(x):
         return int(round(float(x or 0) * 100))
 
@@ -1114,9 +1214,9 @@ def create_app():
                 customer_email=o["email"],
                 client_reference_id=o["code"],
                 line_items=stripe_lines(o),
-                metadata={"order": o["code"], "app": "farm-shop"},
+                metadata=dict({"order": o["code"], "app": app_tag}, **({"site": request.url_root} if store else {})),
                 payment_intent_data={"description": "{} order {}: {}".format(settings()["shop_name"], fp.pretty_code(o["code"]), o["name"]),
-                                     "metadata": {"order": o["code"], "app": "farm-shop"}},
+                                     "metadata": {"order": o["code"], "app": app_tag}},
                 expires_at=int(page_ends.timestamp()),
                 success_url=url_for("order", code=o["code"], _external=True) + "?session_id={CHECKOUT_SESSION_ID}",
                 cancel_url=url_for("pay_cancelled", code=o["code"], _external=True),
@@ -1189,6 +1289,22 @@ def create_app():
             event = sdict(stripe.Webhook.construct_event(request.get_data(), request.headers.get("Stripe-Signature", ""), webhook_secret))
         except Exception:  # noqa: BLE001  not really from Stripe (or the secret is wrong)
             return "Signature check failed.", 400
+        tag = (((event.get("data") or {}).get("object") or {}).get("metadata") or {}).get("app") or ""
+        for friend in app.extensions["farm_shop"]["stores"]:  # one Stripe account, one webhook: pass on a friend's messages
+            if tag == friend.extensions["farm_shop"]["tag"]:
+                return friend.extensions["farm_shop"]["stripe_event"](event)
+        if tag.startswith("store:"):
+            return {"received": True, "note": "not a shop on this server"}
+        return stripe_event(event)
+
+    def stripe_event_from_farm(event):
+        """A message about this friend's shop that came in through the farm's webhook. Links in the emails it sends need
+        the friend's own address, which was saved with the payment when the buyer checked out."""
+        meta = (((event.get("data") or {}).get("object") or {}).get("metadata") or {})
+        with app.test_request_context(base_url=meta.get("site") or "https://{}/".format(store["hosts"][0])):
+            return stripe_event(event)
+
+    def stripe_event(event):
         cs = (event.get("data") or {}).get("object") or {}
         code = (cs.get("metadata") or {}).get("order") or cs.get("client_reference_id") or ""
         o = row("SELECT * FROM shop_orders WHERE code=?", code) if code else None
@@ -1212,7 +1328,7 @@ def create_app():
         shop_url = url_for("home", _external=True)
         return {"subject": subject, "preview": preview, "shop_url": shop_url, "shop_host": request.host,
                 "logo_url": url_for("static", filename="email-logo.png", _external=True) + "?v=1",
-                "farm_email": farm_email(), "signoff": [x for x in (s.get("email_signoff") or "").split("\n") if x.strip()]}
+                "farm_email": farm_email(), "shop_name": s["shop_name"], "signoff": [x for x in (s.get("email_signoff") or "").split("\n") if x.strip()]}
 
     def first_name(o):
         return (o["name"] or "").strip().split(" ")[0] or "there"
@@ -1325,7 +1441,7 @@ def create_app():
             lines.append("Phone: {}".format(o["phone"]))
         lines += ["", "What they bought:"]
         for l in o["lines"]:
-            how = {"ship": "ships", "pickup": "farm pickup", "fmo": "market pickup", "pass": "emailed pass"}.get(l["fulfillment"], "")
+            how = {"ship": "ships", "pickup": W["pickup_tag"].lower(), "fmo": "market pickup", "pass": "emailed pass"}.get(l["fulfillment"], "")
             lines.append("  {} × {}  {}{}".format(l["qty"], l["name"], money(l["unit_price"] * l["qty"]), "  ({})".format(how) if how else ""))
             for a in answers_of(l):
                 lines.append("      {}: {}".format(a["q"], answer_text(a, True)))
@@ -1342,7 +1458,7 @@ def create_app():
             addr = ", ".join(x for x in (o["ship_name"] or o["name"], o["ship_line1"], o["ship_line2"], o["ship_city"]) if x)
             lines += ["", "Ship to: {} {} {}".format(addr, o["ship_state"] or "", o["ship_zip"] or "").strip()]
         if any(l["fulfillment"] == "pickup" for l in o["lines"]):
-            lines += ["", "Picking up at the farm: text them when it's ready" + (" (due around {})".format(
+            lines += ["", "Picking up " + W["at"] + ": text them when it's ready" + (" (due around {})".format(
                 short_day(dt.date.fromisoformat(o["ready_on"][:10]))) if o.get("ready_on") else "") + "."]
         if any(l["fulfillment"] == "fmo" for l in o["lines"]):
             lines += ["", "Market pickup: {}.".format(o.get("pickup_when") or "")]
@@ -1402,12 +1518,14 @@ def create_app():
         qr = "data:image/png;base64," + base64.b64encode(qr_png("https://example.com/sample")).decode() if qrcode else ""
         frame = email_frame("Thank you for your order from " + s["shop_name"], "Sample receipt")
         return render_template("email/receipt.html", first="Sarah", thanks=thanks, code="SAMP-LE12",
-                               items=[{"qty": 1, "name": "Farm Sampler Bundle", "amount": "$115", "note": "A gift for The Miller family", "answers": []},
+                               items=[{"qty": 1, "name": "Cable-knit hat", "amount": "$30", "note": "", "answers": [{"q": "Color", "a": "Oatmeal", "url": ""}]}] if store else
+                                     [{"qty": 1, "name": "Farm Sampler Bundle", "amount": "$115", "note": "A gift for The Miller family", "answers": []},
                                       {"qty": 1, "name": "Custom Painted Pet Ornament", "amount": "$45", "note": "",
                                        "answers": [{"q": "A photo of your pet", "a": "Photo", "url": "#"}, {"q": "Your pet's name", "a": "Biscuit", "url": ""}]}],
-                               shipping="", tax="$10.36", total="$170.36",
-                               due=["Pick up: Sat, Dec 12, 9am–1pm at the {}.".format(s["market_name"])], pickup_note="", ship_to=[],
-                               passes=[{"title": "Farm Sampler Bundle", "gift_for": "The Miller family", "code": "SAMP-LE12", "url": "#", "qr": qr, "card": "#"}],
+                               shipping="$6" if store else "", tax="$1.94" if store else "$10.36", total="$37.94" if store else "$170.36",
+                               due=[] if store else ["Pick up: Sat, Dec 12, 9am–1pm at the {}.".format(s["market_name"])], pickup_note="",
+                               ship_to=["Sarah Miller", "123 Main Street", "Springfield, MO 65807"] if store else [],
+                               passes=[] if store else [{"title": "Farm Sampler Bundle", "gift_for": "The Miller family", "code": "SAMP-LE12", "url": "#", "qr": qr, "card": "#"}],
                                booking_text="To book a playdate, pick a time on our booking page and enter your pass code at checkout.",
                                booking_link_text="Our booking page:", booking_url="#", booking_host=request.host + "/book", order_url="#",
                                terms=[x for x in s["terms"].split("\n\n") if x.strip()], agreed_when="Nov 29, 2026 at 2:14pm", **frame)
@@ -1534,6 +1652,8 @@ def create_app():
     # ------------------------------------------------------------ admin
     @app.route("/admin/login", methods=["GET", "POST"])
     def admin_login():
+        if store:
+            return redirect(url_for("account_login", next=request.args.get("next") or url_for("admin_home")))
         if fa.accounts_for("shop"):
             return redirect(url_for("account_login", next=request.args.get("next") or url_for("admin_home")))
         if request.method == "POST":
@@ -1562,15 +1682,25 @@ def create_app():
     def legacy_admin():
         return session.get("shop_admin") is True and not fa.accounts_for("shop")
 
-    fa.add_pages(app, default_next="/admin", legacy_admin=legacy_admin, legacy_login_endpoint="admin_login", here="shop")
-    app.jinja_env.globals["farm_bar"] = lambda: fa.admin_bar(request, "shop", url_for("account_logins"), url_for("account_password"),
-                                                             url_for("account_logout"), legacy=legacy_admin())
+    if store:
+        fa.add_pages(app, brand=store["name"], color=store["colors"]["main"], farm=False, default_next="/admin", here=store_key)
+        logins_page = lambda: (farm_stores.FARM_URL.rstrip("/") if farm_stores.by_host(request.host.split(":")[0].lower()) else "") + "/account/logins"  # noqa: E731
+        app.jinja_env.globals["farm_bar"] = lambda: fa.admin_bar(request, store_key, logins_page(), url_for("account_password"), url_for("account_logout"))
+    else:
+        fa.add_pages(app, default_next="/admin", legacy_admin=legacy_admin, legacy_login_endpoint="admin_login", here="shop")
+        app.jinja_env.globals["farm_bar"] = lambda: fa.admin_bar(request, "shop", url_for("account_logins"), url_for("account_password"),
+                                                                 url_for("account_logout"), legacy=legacy_admin())
 
     @app.get("/admin")
     @admin_required
     def admin_home():
         pd = playdate_settings()
         paid = rows("SELECT * FROM shop_orders WHERE status='paid' AND test=0 ORDER BY id DESC")
+        if store:
+            return render_template("store/home.html", recent=paid[:8], orders_count=len(paid), visits=visit_stats(), owed=money_owed()["owed"],
+                                   products_shown=row("SELECT COUNT(*) AS n FROM shop_products WHERE archived=0 AND hidden=0")["n"],
+                                   to_ship=row("""SELECT COUNT(DISTINCT o.id) AS n FROM shop_orders o JOIN shop_order_lines l ON l.order_id=o.id
+                                                  WHERE o.status='paid' AND o.test=0 AND o.fulfilled_at IS NULL AND l.fulfillment IN ('ship','pickup')""")["n"])
         return render_template("admin/home.html", pd=pd, recent=paid[:8], orders_count=len(paid), visits=visit_stats(),
                                revenue=round(sum(o["subtotal"] for o in paid), 2),
                                passes_sold=row("SELECT COUNT(*) AS n FROM shop_passes WHERE source='sale' AND COALESCE(order_id, 0) NOT IN "
@@ -1592,7 +1722,7 @@ def create_app():
             if f.get("message", "").strip():
                 save_setting("shop_hidden_message", f["message"].strip())
             flash("The shop is hidden from customers (you can still see it while logged in)." if hide else "The shop is open to customers.")
-        elif which == "booking":
+        elif which == "booking" and not store:
             save_playdate_setting("booking_hidden", hide)
             if f.get("message", "").strip():
                 save_playdate_setting("booking_hidden_message", f["message"].strip())
@@ -1621,6 +1751,8 @@ def create_app():
         if pid and not p:
             abort(404)
         kind = (p or {}).get("kind") or (request.args.get("kind") if request.args.get("kind") in ("pass", "item") else "pass")
+        if store:
+            kind = "item"
         errors = []
         if request.method == "POST":
             f = request.form
@@ -1655,10 +1787,10 @@ def create_app():
                 "hidden": 1 if f.get("hidden") else 0, "page_id": f.get("page_id", type=int) or None,
                 "fulfillment": "pass" if kind == "pass" else {(True, True): "both", (True, False): "ship", (False, True): "pickup",
                                                               (False, False): "none"}[(bool(f.get("can_ship")), bool(f.get("can_pickup")))],
-                "taxable": 1 if f.get("taxable") else 0, "season_label": f.get("season_label", "").strip(),
+                "taxable": 1 if f.get("taxable") or store else 0, "season_label": f.get("season_label", "").strip(),
                 "valid_until": f.get("valid_until", "").strip(), "terms": f.get("terms", "").strip(),
                 "sort": num("sort", int) or 0, "photo_view": photo_view_from_form(f), "custom_fields": questions_from_form(f),
-                "fmo": 1 if f.get("fmo") and kind != "pass" else 0,
+                "fmo": 1 if f.get("fmo") and kind != "pass" and not store else 0,
                 "hide_left": 1 if f.get("hide_left") else 0,
                 "lead_days": max(0, min(365, num("lead_days", int) or 0)) if kind != "pass" else 0,
                 "week_cap": (num("week_cap", int) if kind != "pass" and num("week_cap", int) not in (None, 0) else None),
@@ -1699,7 +1831,7 @@ def create_app():
             p = dict(p or {}, **{k: v for k, v in fields.items()})
             p["credits"] = [{"credit_type_id": ct, "qty": q} for ct, q in credit_rows]
         else:
-            p = dict(p) if p else {"kind": kind, "taxable": 1, "hidden": 1, "fulfillment": "pass" if kind == "pass" else "pickup",
+            p = dict(p) if p else {"kind": kind, "taxable": 1, "hidden": 1, "fulfillment": "pass" if kind == "pass" else ("both" if store else "pickup"),
                                    "season_label": "Good during the {} season".format(now().year + 1) if kind == "pass" else "",
                                    "valid_until": "{}-12-31".format(now().year + 1) if kind == "pass" else ""}
             p["credits"] = product_credits(p["id"]) if p.get("id") else []
@@ -1910,7 +2042,7 @@ def create_app():
         if o["status"] != "paid" and settle_with_stripe(o):
             o = order_by_code(code)
         dash = ""
-        if (o.get("stripe_payment") or "").startswith("pi_"):
+        if (o.get("stripe_payment") or "").startswith("pi_") and (not store or farm_staff()):  # the farm's Stripe is the farm's
             dash = "https://dashboard.stripe.com/{}payments/{}".format("test/" if stripe_mode == "test" else "", o["stripe_payment"])
         return render_template("admin/order.html", o=o, stripe_link=dash, labels=order_labels(o), label_problem=label_ready(o),
                                label_mode=farm_shippo.mode())
@@ -1921,13 +2053,24 @@ def create_app():
         o = order_by_code(code)
         undo = request.form.get("undo") == "1"
         db().execute("UPDATE shop_orders SET fulfilled_at=?, fulfilled_by=? WHERE id=?", (None if undo else now().isoformat(), "staff", o["id"]))
+        tracking = request.form.get("tracking", "").strip()[:200] if store else ""
+        if store and not undo:
+            db().execute("UPDATE shop_orders SET tracking=? WHERE id=?", (tracking, o["id"]))
         if not undo and request.form.get("tell") == "1":
             ships = any(l["fulfillment"] == "ship" for l in o["lines"])
             market = any(l["fulfillment"] == "fmo" for l in o["lines"])
             where = ("is ready to pick up at the market: {}".format(o.get("pickup_when")) if market and o.get("pickup_when")
                      else "is ready to pick up at the farm")
             code = fp.pretty_code(o["code"])
-            if ships:
+            if store:
+                if ships:
+                    email_notice(o, "Your {} order has shipped".format(settings()["shop_name"]), "Your order is on its way!",
+                                 ["Good news: your order {} is in the mail and headed your way. Thank you again!".format(code)],
+                                 [tracking if tracking.startswith("http") else "Tracking number: " + tracking] if tracking else [])
+                else:
+                    email_notice(o, "Your {} order is ready".format(settings()["shop_name"]), "Your order is ready!",
+                                 ["Good news: your order {} is ready to pick up.".format(code), settings()["pickup_note"]])
+            elif ships:
                 email_notice(o, "Your {} order has shipped".format(settings()["shop_name"]), "Your order is on its way!",
                              ["Good news: your order {} just left the farm and is headed your way. "
                               "Thank you again for supporting our family's small farm.".format(code)])
@@ -1943,6 +2086,8 @@ def create_app():
     def admin_order_refunded(code):
         """Mark a refund made in Stripe (or in cash), so the sales-tax report leaves it out (Nov 29, 2026)."""
         o = order_by_code(code)
+        if store and not farm_staff():  # the farm's Stripe account, so the farm makes the refund and marks it
+            abort(403)
         if request.form.get("undo") == "1":
             db().execute("UPDATE shop_orders SET refunded_amount=NULL, refunded_at='' WHERE id=?", (o["id"],))
             flash("Refund mark removed.")
@@ -1959,9 +2104,25 @@ def create_app():
         return redirect(url_for("admin_order", code=o["code"]))
 
     # ---- sales-tax report (Nov 29, 2026)
+    def tax_months():
+        return [r["d"] for r in rows("SELECT DISTINCT SUBSTR(paid_at, 1, 7) AS d FROM shop_orders WHERE status='paid' AND test=0 AND paid_at IS NOT NULL")]
+
+    def tax_rows_all(a, b):
+        """The farm's orders and its friends' shops' together: the farm sells for them, so it's all on the farm's return."""
+        out = [dict(r, shop="", link=url_for("admin_order", code=r["raw_code"])) for r in tax_rows(a, b)]
+        for friend in app.extensions["farm_shop"]["stores"]:
+            x = friend.extensions["farm_shop"]
+            with friend.app_context():
+                theirs = x["tax_rows"](a, b)
+            out += [dict(r, shop=x["name"], link="/{}/admin/orders/{}".format(x["key"], r["raw_code"])) for r in theirs]
+        return sorted(out, key=lambda r: r["paid"])
+
     def tax_periods():
         """Quarters and months that have paid orders, newest first: [(key, label)]."""
-        days = [r["d"] for r in rows("SELECT DISTINCT SUBSTR(paid_at, 1, 7) AS d FROM shop_orders WHERE status='paid' AND test=0 AND paid_at IS NOT NULL")]
+        days = tax_months()
+        for friend in app.extensions["farm_shop"]["stores"]:
+            with friend.app_context():
+                days += friend.extensions["farm_shop"]["tax_months"]()
         months = sorted({d for d in days if d}, reverse=True)
         quarters = sorted({"{}-Q{}".format(m[:4], (int(m[5:7]) - 1) // 3 + 1) for m in months}, reverse=True)
         this_q = "{}-Q{}".format(now().year, (now().month - 1) // 3 + 1)
@@ -2029,7 +2190,8 @@ def create_app():
         if not rng:
             abort(404)
         a, b, label = rng
-        rs = tax_rows(a, b)
+        rs = tax_rows_all(a, b)
+        by_shop = [(name or settings()["shop_name"], tax_totals([r for r in rs if r["shop"] == name])) for name in sorted({r["shop"] for r in rs})]
         by_month = []
         if key in quarters:
             m = a
@@ -2038,7 +2200,7 @@ def create_app():
                 by_month.append(("{:%B}".format(m), tax_totals([r for r in rs if m.isoformat() <= r["paid"] <= mb.isoformat()])))
                 m = mb + dt.timedelta(days=1)
         return render_template("admin/sales_tax.html", key=key, label=label, rows=rs, t=tax_totals(rs), quarters=quarters, months=months,
-                               by_month=by_month, rate=settings()["tax_rate"], home=(settings().get("home_state") or "MO").upper())
+                               by_month=by_month, by_shop=by_shop if any(r["shop"] for r in rs) else [], rate=settings()["tax_rate"], home=(settings().get("home_state") or "MO").upper())
 
     @app.get("/admin/reports/sales-tax.csv")
     @admin_required
@@ -2050,16 +2212,16 @@ def create_app():
         out = io.StringIO()
         w = csv.writer(out)
         w.writerow(["Paid", "Order", "Customer", "Ship-to state", "Gross sales (items + shipping)", "Shipping (not taxed)",
-                    "Items shipped out of state (not taxed)", "Items not taxable", "Taxable sales", "Sales tax collected", "Refund marked"])
-        rs = tax_rows(a, b)
+                    "Items shipped out of state (not taxed)", "Items not taxable", "Taxable sales", "Sales tax collected", "Refund marked", "Shop"])
+        rs = tax_rows_all(a, b)
         for r in rs:
             w.writerow([r["paid"], r["code"], r["name"], r["state"], "{:.2f}".format(r["gross"]), "{:.2f}".format(r["shipping"]),
                         "{:.2f}".format(r["out_of_state"]), "{:.2f}".format(r["not_taxable"]), "{:.2f}".format(r["taxable"]),
-                        "{:.2f}".format(r["tax"]), "{:.2f}".format(r["refunded"]) if r["refunded"] else ""])
+                        "{:.2f}".format(r["tax"]), "{:.2f}".format(r["refunded"]) if r["refunded"] else "", r["shop"] or "Farm shop"])
         t = tax_totals(rs)
         w.writerow(["Total", "", "", "", "{:.2f}".format(t["gross"]), "{:.2f}".format(t["shipping"]), "{:.2f}".format(t["out_of_state"]),
                     "{:.2f}".format(t["not_taxable"]), "{:.2f}".format(t["taxable"]), "{:.2f}".format(t["tax"]),
-                    "{:.2f}".format(t["refunded"]) if t["refunded"] else ""])
+                    "{:.2f}".format(t["refunded"]) if t["refunded"] else "", ""])
         name = "farm shop sales tax {}.csv".format(request.args.get("period"))
         return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="{}"'.format(name)})
 
@@ -2129,7 +2291,10 @@ def create_app():
         return a
 
     def farm_email():
-        """The farm's own email address, from the email setup (PLAYDATE_MAIL_FROM, e.g. "Farm <hello@...>")."""
+        """The farm's own email address, from the email setup (PLAYDATE_MAIL_FROM, e.g. "Farm <hello@...>"); in a friend's
+        shop, the friend's."""
+        if store and settings().get("contact_email"):
+            return settings()["contact_email"]
         m = re.search(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", os.environ.get("PLAYDATE_MAIL_FROM", ""))
         return m.group(0) if m else ""
 
@@ -2361,7 +2526,8 @@ def create_app():
                             l["name"], l["qty"], l["unit_price"], " | ".join("{}: {}".format(a["q"], answer_text(a, True)) for a in answers_of(l)),
                             l["fulfillment"], ship_to, o["subtotal"], o["shipping"], o["tax"],
                             o["total"], "yes" if o["fulfilled_at"] else "", o.get("ready_on") or ""])
-        return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="farm shop orders.csv"'})
+        return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="{} orders.csv"'.format(
+            re.sub(r"[^A-Za-z0-9 ]", "", store["name"]) if store else "farm shop")})
 
     # ---- passes and hand-made codes
     @app.get("/admin/passes")
@@ -2426,8 +2592,14 @@ def create_app():
         if request.method == "POST":
             f = request.form
             for k in ("shop_name", "intro", "terms", "pickup_note", "shop_hidden_message"):
-                save_setting(k, f.get(k, "").strip() or DEFAULT_SETTINGS[k])
-            for k in [k for k in ("shipping_flat", "tax_rate") if k in f]:
+                save_setting(k, f.get(k, "").strip() or defaults[k])
+            if store:
+                contact = f.get("contact_email", "").strip()
+                if contact and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", contact):
+                    flash("That email address doesn't look right, so it wasn't saved.")
+                else:
+                    save_setting("contact_email", contact)
+            for k in [k for k in ("shipping_flat", "tax_rate") if k in f and not store]:
                 v = f.get(k, "").strip().replace("$", "").replace("%", "")
                 try:
                     save_setting(k, float(v) if v else (None if k == "tax_rate" else 0.0))
@@ -2435,6 +2607,8 @@ def create_app():
                     flash("{} should be a number.".format(k.replace("_", " ").capitalize()))
             flash("Shop settings saved.")
             return redirect(url_for("admin_settings"))
+        if store:
+            return render_template("store/settings.html", profiles=ship_profiles(), farm_email=farm_email())
         upcoming = [x for x in market_days() if x["date"] >= now().date()]
         for x in upcoming:
             x["orders"] = row("""SELECT COUNT(DISTINCT o.id) AS n FROM shop_orders o JOIN shop_order_lines l ON l.order_id = o.id
@@ -2475,7 +2649,7 @@ def create_app():
         and the market days themselves (add one, add every Saturday through a date, change hours, switch off, remove)."""
         f = request.form
         s = settings()
-        save_setting("market_name", f.get("market_name", "").strip()[:80] or DEFAULT_SETTINGS["market_name"])
+        save_setting("market_name", f.get("market_name", "").strip()[:80] or defaults["market_name"])
         save_setting("market_where", f.get("market_where", "").strip()[:200])
         try:
             save_setting("market_cutoff_days", max(0, min(14, int(f.get("market_cutoff_days", "1") or 0))))
@@ -2530,7 +2704,8 @@ def create_app():
     @admin_required
     def admin_settings_email():
         f = request.form
-        save_setting("shop_emails", f.get("shop_emails") == "1")
+        if not store:  # a friend's shop always sends its emails
+            save_setting("shop_emails", f.get("shop_emails") == "1")
         alert_to = f.get("order_alert_to", "").strip()
         if alert_to and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", alert_to):
             flash("That new-order email address doesn't look right.")
@@ -2541,6 +2716,9 @@ def create_app():
             save_setting("receipt_thanks", f.get("receipt_thanks", "").strip()[:1500])
         if "email_signoff" in f:
             save_setting("email_signoff", f.get("email_signoff", "").strip()[:300])
+        if store:
+            flash("Email settings saved.")
+            return redirect(url_for("admin_settings") + "#email")
         try:
             save_setting("email_daily_limit", max(0, min(100, int(f.get("email_daily_limit", "").strip() or farm_mail.DEFAULT_DAILY_LIMIT))))
         except ValueError:
@@ -2565,10 +2743,102 @@ def create_app():
     def admin_email_send_again(oid):
         if not row("SELECT id FROM outbox WHERE id=? AND booking_id IS NULL", oid):
             abort(404)
-        result = farm_mail.deliver(db(), oid, "shop", by_hand=True)
+        result = farm_mail.deliver(db(), oid, "shop", by_hand=True, identity=identity(db()))
         flash({"sent": "Sent.", "waiting": "Not sent yet: it's waiting and will go out by itself (see the note on it).",
                "console": "No email service is connected here, so it only shows on this page."}.get(result, "It still couldn't be sent. See the note on it."))
         return redirect(url_for("admin_emails"))
+
+    # ------------------------------------------------------------ a friend's money (Dec 8, 2026)
+    # Cards go through the farm's Stripe, so the farm owes the friend: items + shipping, minus Stripe's fee. The sales tax
+    # stays with the farm, which files it. Stripe keeps its fee on a refund, so a refunded order still costs the fee.
+    def stripe_fees(limit=10):
+        """Asks Stripe what it kept on orders we don't know yet (a few at a time; until then the fee is an estimate)."""
+        if not stripe:
+            return
+        missed = 0
+        for o in rows("""SELECT id, code, stripe_payment FROM shop_orders WHERE status='paid' AND test=0 AND method='stripe' AND stripe_fee IS NULL
+                         AND stripe_payment LIKE 'pi_%' ORDER BY id DESC LIMIT ?""", limit):
+            try:
+                pi = sdict(stripe.PaymentIntent.retrieve(o["stripe_payment"], expand=["latest_charge.balance_transaction"], api_key=stripe_key))
+                fee = sdict(sdict(pi["latest_charge"])["balance_transaction"])["fee"]
+                db().execute("UPDATE shop_orders SET stripe_fee=? WHERE id=?", (int(fee), o["id"]))
+            except Exception:  # noqa: BLE001  Stripe's unreachable, or hasn't settled it yet: keep estimating
+                app.logger.warning("Couldn't get Stripe's fee for order %s yet", o["code"])
+                missed += 1
+                if missed >= 3:  # Stripe's probably down: don't keep the page waiting
+                    return
+
+    def money_owed():
+        out = {"orders": [], "earned": 0.0, "estimated": False}
+        for o in rows("SELECT * FROM shop_orders WHERE status='paid' AND test=0 ORDER BY paid_at DESC, id DESC"):
+            total = float(o["total"] or 0)
+            left = 1.0 - min(1.0, float(o["refunded_amount"] or 0) / total) if total else 1.0
+            sales = cents_up((float(o["subtotal"] or 0) + float(o["shipping"] or 0)) * left)
+            guess = False
+            if o["method"] != "stripe":
+                fee = 0.0
+            elif o["stripe_fee"] is not None:
+                fee = int(o["stripe_fee"]) / 100.0
+            else:
+                fee, guess = cents_up(total * STRIPE_FEE_GUESS[0] + STRIPE_FEE_GUESS[1]), True
+            share = round(sales - fee, 2)
+            out["orders"].append({"code": o["code"], "name": o["name"], "paid": (o["paid_at"] or "")[:10], "sales": sales, "fee": fee, "guess": guess,
+                                  "tax": cents_up(float(o["tax"] or 0) * left), "refunded": float(o["refunded_amount"] or 0), "share": share})
+            out["earned"] = round(out["earned"] + share, 2)
+            out["estimated"] = out["estimated"] or guess
+        out["payouts"] = rows("SELECT * FROM store_payouts ORDER BY paid_on DESC, id DESC")
+        out["paid"] = round(sum(float(x["amount"]) for x in out["payouts"]), 2)
+        out["owed"] = round(out["earned"] - out["paid"], 2)
+        return out
+
+    if store:
+        @app.get("/admin/money")
+        @admin_required
+        def admin_money():
+            stripe_fees()
+            return render_template("store/money.html", m=money_owed(), today=now().date().isoformat())
+
+        @app.post("/admin/money/paid")
+        @admin_required
+        def admin_money_paid():
+            """The farm records paying the friend."""
+            if not farm_staff():
+                abort(403)
+            f = request.form
+            try:
+                amount = round(float(f.get("amount", "").replace("$", "").replace(",", "")), 2)
+                day = dt.date.fromisoformat(f.get("paid_on", "")).isoformat()
+            except ValueError:
+                amount, day = 0, ""
+            if not amount > 0 or not day:
+                flash("Please enter an amount and the day it was paid.")
+            else:
+                u = fa.current_user(request)
+                db().execute("INSERT INTO store_payouts(paid_on, amount, how, created_at, created_by) VALUES (?,?,?,?,?)",
+                             (day, amount, f.get("how", "").strip()[:80], now().isoformat(), u["name"] if u else ""))
+                flash("Recorded {} paid to {}.".format(money(amount), store["owner"]))
+            return redirect(url_for("admin_money"))
+
+        @app.post("/admin/money/<int:pid>/remove")
+        @admin_required
+        def admin_money_remove(pid):
+            if not farm_staff():
+                abort(403)
+            db().execute("DELETE FROM store_payouts WHERE id=?", (pid,))
+            flash("Removed that payment from the list.")
+            return redirect(url_for("admin_money"))
+
+    @app.errorhandler(403)
+    def not_yours(e):
+        return render_template("message.html", title="That's for the farm to do", body="Only someone from Gooseberry Bridge Farm can change that.",
+                               link=url_for("admin_home"), link_text="Back to admin"), 403
+
+    # What the farm's shop and its friends' shops need from each other.
+    app.extensions["farm_shop"] = {"key": store_key, "name": store["name"] if store else "", "tag": app_tag, "settings": settings,
+                                   "tax_rows": tax_rows, "tax_months": tax_months, "stripe_event": stripe_event_from_farm, "stores": []}
+    if store:
+        farm.extensions["farm_shop"]["stores"].append(app)
+        farm_mail.EXTRA[store_key] = (connect, identity)  # its waiting emails get retried too
 
     # ------------------------------------------------------------ visitor counts (Nov 27, 2026)
     # Our own quiet counter: no outside script, no cookies. A "visitor" is one device on one farm day, kept only as a

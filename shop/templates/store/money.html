@@ -1,0 +1,42 @@
+{% extends "admin/base.html" %}
+{% block title %}Money{% endblock %}
+{% block body %}
+<h1>Money</h1>
+<div class="grid">
+  <div class="stat"><span class="muted">{{ STORE.owner }}'s share so far</span><b>{{ money(m.earned) }}</b></div>
+  <div class="stat"><span class="muted">Already paid to {{ STORE.owner }}</span><b>{{ money(m.paid) }}</b></div>
+  <div class="stat" style="border:2px solid var(--green)"><span class="muted">{{ 'The farm owes ' ~ STORE.owner if m.owed >= 0 else STORE.owner ~ ' owes the farm' }}</span><b>{{ money(m.owed|abs) }}</b>{% if m.estimated %}<span class="muted">about, until Stripe confirms its fees</span>{% endif %}</div>
+</div>
+<p class="muted" style="margin:0">Customers pay by card through Gooseberry Bridge Farm. {{ STORE.owner }} gets the price of the items plus the shipping, minus what Stripe charges to run the card. The sales tax goes to the state.</p>
+{% if farm_staff() %}
+<form method="post" action="{{ url_for('admin_money_paid') }}" class="card">
+  <h2>Record a payment to {{ STORE.owner }}</h2>
+  <div class="grid">
+    <label>Amount <input type="text" name="amount" inputmode="decimal" value="{{ '%.2f'|format(m.owed) if m.owed > 0 }}" required></label>
+    <label>Paid on <input type="date" name="paid_on" value="{{ today }}" required></label>
+    <label>How <input type="text" name="how" maxlength="80" placeholder="Venmo"></label>
+  </div>
+  <button class="btn" style="align-self:flex-start">Record it</button>
+  <div class="muted">This only keeps the tally. Send the money yourself.</div>
+</form>
+{% endif %}
+<section class="card scroll">
+  <h2>Orders</h2>
+  <table>
+    <tr><th>Paid</th><th>Order</th><th class="num">Items + shipping</th><th class="num">Stripe's fee</th><th class="num">{{ STORE.owner }}'s share</th></tr>
+    {% for o in m.orders %}<tr><td>{{ o.paid }}</td><td><a href="{{ url_for('admin_order', code=o.code) }}" class="code">{{ pretty_code(o.code) }}</a> <span class="muted">{{ o.name }}</span>{% if o.refunded %} <span class="tag grey">refunded {{ money(o.refunded) }}</span>{% endif %}</td>
+      <td class="num">{{ money(o.sales) }}</td><td class="num">− {{ money(o.fee) }}{{ '*' if o.guess }}</td><td class="num"><b>{{ '−' if o.share < 0 }}{{ money(o.share|abs) }}</b></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No orders yet.</td></tr>{% endfor %}
+  </table>
+  {% if m.estimated %}<div class="muted">* Estimated (2.9% + 30¢) until Stripe confirms the exact fee.</div>{% endif %}
+  {% if m.orders|selectattr('refunded')|list %}<div class="muted">Stripe keeps its fee when an order is refunded, so a refunded order still shows one.</div>{% endif %}
+</section>
+<section class="card scroll">
+  <h2>Payments to {{ STORE.owner }}</h2>
+  <table>
+    <tr><th>Paid on</th><th>How</th><th class="num">Amount</th><th></th></tr>
+    {% for x in m.payouts %}<tr><td>{{ x.paid_on }}</td><td>{{ x.how }}</td><td class="num">{{ money(x.amount) }}</td><td class="num">{% if farm_staff() %}<form method="post" action="{{ url_for('admin_money_remove', pid=x.id) }}" onsubmit="return confirm('Remove this payment from the list?')"><button class="linkbtn">Remove</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">None yet.</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

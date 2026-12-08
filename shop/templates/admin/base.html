@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block heading %}Farm shop admin{% endblock %}
+{% block heading %}{{ STORE.name ~ ' admin' if STORE else 'Farm shop admin' }}{% endblock %}
 {% block topbar %}{{ farm_bar() }}{% endblock %}
 {% block brandlink %}{{ url_for('admin_home') }}{% endblock %}
 {% block nav %}
@@ -8,12 +8,13 @@
   <a href="{{ url_for('admin_home') }}" class="{{ 'on' if p.endswith('/admin') }}">Home</a>
   <a href="{{ url_for('admin_products') }}" class="{{ 'on' if '/admin/products' in p }}">Products</a>
   <a href="{{ url_for('admin_pages') }}" class="{{ 'on' if '/admin/pages' in p }}">Sale pages</a>
-  <a href="{{ url_for('admin_credits') }}" class="{{ 'on' if '/admin/credits' in p }}">Credits</a>
+  {% if not STORE %}<a href="{{ url_for('admin_credits') }}" class="{{ 'on' if '/admin/credits' in p }}">Credits</a>{% endif %}
   <a href="{{ url_for('admin_orders') }}" class="{{ 'on' if '/admin/orders' in p }}">Orders</a>
+  {% if STORE %}<a href="{{ url_for('admin_money') }}" class="{{ 'on' if '/admin/money' in p }}">Money</a>{% else %}
   <a href="{{ url_for('admin_passes') }}" class="{{ 'on' if '/admin/passes' in p }}">Passes &amp; codes</a>
-  <a href="{{ url_for('admin_scan') }}" class="{{ 'on' if '/admin/scan' in p }}">Scan</a>
+  <a href="{{ url_for('admin_scan') }}" class="{{ 'on' if '/admin/scan' in p }}">Scan</a>{% endif %}
   <a href="{{ url_for('admin_emails') }}" class="{{ 'on' if '/admin/emails' in p }}">Emails</a>
-  <a href="{{ url_for('admin_sales_tax') }}" class="{{ 'on' if '/admin/reports' in p }}">Sales tax</a>
+  {% if not STORE %}<a href="{{ url_for('admin_sales_tax') }}" class="{{ 'on' if '/admin/reports' in p }}">Sales tax</a>{% endif %}
   <a href="{{ url_for('admin_settings') }}" class="{{ 'on' if '/admin/settings' in p }}">Settings</a>
   <a href="{{ url_for('home') }}">Customer view ↗</a>
 </nav>

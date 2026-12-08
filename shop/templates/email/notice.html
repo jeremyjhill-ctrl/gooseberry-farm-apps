@@ -2,6 +2,6 @@
 {% block content %}
 <h1 style="margin:0 0 10px;font-size:24px;line-height:1.25;color:#1E2A20">{{ heading }}</h1>
 {% for para in paras %}<p style="margin:0 0 12px">{{ para }}</p>{% endfor %}
-{% if highlight %}<p style="margin:12px 0;padding:12px 14px;background:#E8F0DD;border-radius:10px">{% for x in highlight %}{% if x.startswith('http') %}<a href="{{ x }}" style="color:#2F5D3A;font-weight:bold">Track your package</a>{% else %}<b>{{ x }}</b>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
+{% if highlight %}<p style="margin:12px 0;padding:12px 14px;background:{{ ACCENT_TINT }};border-radius:10px">{% for x in highlight %}{% if x.startswith('http') %}<a href="{{ x }}" style="color:{{ ACCENT }};font-weight:bold">Track your package</a>{% else %}<b>{{ x }}</b>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
 {{ button(order_url, 'See your order') }}
 {% endblock %}

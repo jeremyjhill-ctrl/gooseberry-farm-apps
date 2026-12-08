@@ -1,0 +1,35 @@
+{% extends "admin/base.html" %}
+{% block title %}Shop admin{% endblock %}
+{% block body %}
+{% set waiting = emails_needing_attention() %}
+{% if waiting %}<a class="warn" role="alert" href="{{ url_for('admin_emails') }}" style="display:block;text-decoration:none">
+  {{ waiting }} email{{ 's' if waiting != 1 }} waiting or not sent. <u>See Emails</u></a>{% endif %}
+<div class="grid">
+  <a class="stat" href="{{ url_for('admin_orders') }}" style="text-decoration:none;color:inherit"><span class="muted">Orders to ship or hand over</span><b>{{ to_ship }}</b><span class="muted">{{ orders_count }} paid order{{ '' if orders_count == 1 else 's' }} in all</span></a>
+  <a class="stat" href="{{ url_for('admin_products') }}" style="text-decoration:none;color:inherit"><span class="muted">Products showing</span><b>{{ products_shown }}</b></a>
+  <a class="stat" href="{{ url_for('admin_money') }}" style="text-decoration:none;color:inherit"><span class="muted">The farm owes {{ STORE.owner }}</span><b>{{ money(owed) }}</b></a>
+</div>
+<div class="row"><a class="btn" href="{{ url_for('admin_product', kind='item') }}">+ New product</a><a class="btn ghost" href="{{ url_for('home') }}">See the shop</a></div>
+<section class="card">
+  <div class="row between"><h2>Latest orders</h2><a href="{{ url_for('admin_orders') }}">All orders</a></div>
+  {% for o in recent %}<div class="row between" style="border-top:1px solid #EEEFE8;padding-top:8px"><a href="{{ url_for('admin_order', code=o.code) }}"><b>{{ o.name }}</b></a><span class="muted">{{ (o.paid_at or '')[:16].replace('T', ' ') }} · {{ money(o.total) }}{% if not o.fulfilled_at %} · <span class="tag amber">To do</span>{% endif %}</span></div>
+  {% else %}<p class="muted" style="margin:0">No orders yet.</p>{% endfor %}
+</section>
+<form method="post" action="{{ url_for('admin_visibility') }}" class="card">
+  <input type="hidden" name="which" value="shop">
+  <div class="row between"><h2>Is the shop open?</h2><span class="tag {{ 'grey' if SS.shop_hidden else '' }}">{{ 'Hidden' if SS.shop_hidden else 'Open' }}</span></div>
+  <div class="switch"><label><input type="radio" name="hidden" value="0" {{ 'checked' if not SS.shop_hidden }}> Open</label>
+    <label><input type="radio" name="hidden" value="1" {{ 'checked' if SS.shop_hidden }}> Hidden</label></div>
+  <label>Message while hidden <textarea name="message" rows="2">{{ SS.shop_hidden_message }}</textarea></label>
+  <button class="btn ghost" style="align-self:flex-start">Save</button>
+</form>
+<section class="card" id="visitors">
+  <div class="row between"><h2>Visitors</h2><span class="tag">On the shop right now: {{ visits.now }}</span></div>
+  <div class="scroll"><table>
+    <tr><th></th><th class="num">Today so far</th><th class="num">Yesterday</th><th class="num">Last 7 days</th></tr>
+    {% for key, label in [('visitors', 'Visitors'), ('cart', 'Added to cart'), ('ordered', 'Ordered')] %}
+    <tr><td>{{ label }}</td>{% for span in ['today', 'yesterday', 'week'] %}<td class="num">{{ '{:,}'.format(visits[span][key]) }}</td>{% endfor %}</tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endblock %}

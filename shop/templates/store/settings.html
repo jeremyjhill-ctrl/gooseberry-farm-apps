@@ -1,0 +1,52 @@
+{% extends "admin/base.html" %}
+{% block title %}Settings{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block body %}
+<h1>Settings</h1>
+<form method="post" action="{{ url_for('admin_settings_shipping') }}" class="card" id="shipping">
+  <h2>Shipping</h2>
+  <div class="muted">What buyers pay. The shop ships to the lower 48 states; you buy the postage.</div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">
+    <label>Shipping charge <input type="text" name="shipping_flat" inputmode="decimal" value="{{ SS.shipping_flat|plain }}"></label>
+    <label>Each extra item adds <input type="text" name="ship_extra_item" inputmode="decimal" value="{{ SS.ship_extra_item|plain }}"></label>
+    <label>Free shipping over <input type="text" name="free_ship_over" inputmode="decimal" value="{{ SS.free_ship_over|plain }}" placeholder="blank = never"></label>
+  </div>
+  <details {{ 'open' if profiles }}><summary style="cursor:pointer;font-weight:700">Different charges for different things (optional)</summary>
+    <div class="muted" style="margin:8px 0">For example, a blanket that costs more to mail. Make it here, then choose it on that product.</div>
+    {% for pr in profiles %}
+    <div class="row" style="align-items:end;margin-bottom:8px">
+      <input type="hidden" name="prof_id" value="{{ pr.id }}">
+      <label style="flex:2;min-width:140px">Name <input type="text" name="prof_name_{{ pr.id }}" value="{{ pr.name }}"></label>
+      <label style="flex:1;min-width:90px">Buyer pays <input type="text" name="prof_price_{{ pr.id }}" inputmode="decimal" value="{{ pr.price|plain }}"></label>
+      <label class="inline"><input type="checkbox" name="prof_remove_{{ pr.id }}" value="1"> <span>Remove</span></label>
+    </div>
+    {% endfor %}
+    <div class="row" style="align-items:end">
+      <label style="flex:2;min-width:140px">New one <input type="text" name="prof_name_new" placeholder="Blanket"></label>
+      <label style="flex:1;min-width:90px">Buyer pays <input type="text" name="prof_price_new" inputmode="decimal" placeholder="12"></label>
+    </div>
+  </details>
+  <button class="btn">Save shipping</button>
+</form>
+<form method="post" class="card" id="shop">
+  <h2>Your shop</h2>
+  <label>Shop name <input type="text" name="shop_name" value="{{ SS.shop_name }}"></label>
+  <label>Welcome line on the shop page <textarea name="intro" rows="2">{{ SS.intro }}</textarea></label>
+  <label>Your email <input type="email" name="contact_email" value="{{ SS.contact_email }}"></label>
+  <div class="muted">New orders are emailed here, and so are customers' replies. It's shown in customers' receipts, but not on the shop.</div>
+  <label>Terms every buyer agrees to <textarea name="terms" rows="3">{{ SS.terms }}</textarea></label>
+  <label>About local pickup (in the receipt) <textarea name="pickup_note" rows="2">{{ SS.pickup_note }}</textarea></label>
+  <label>Message while the shop is hidden <textarea name="shop_hidden_message" rows="2">{{ SS.shop_hidden_message }}</textarea></label>
+  <button class="btn">Save</button>
+  <div class="muted">Sales tax is added for you: {{ SS.tax_rate }}% on orders picked up or shipped in Missouri, none out of state. The farm files it.</div>
+</form>
+<form method="post" action="{{ url_for('admin_settings_email') }}" class="card" id="email">
+  <h2>Receipt emails</h2>
+  <label>Thank-you note at the top <textarea name="receipt_thanks" rows="3" maxlength="1500">{{ SS.receipt_thanks }}</textarea></label>
+  <label>Sign-off at the end <textarea name="email_signoff" rows="2" maxlength="300">{{ SS.email_signoff }}</textarea></label>
+  <label class="inline"><input type="checkbox" name="order_alerts" value="1" {{ 'checked' if SS.order_alerts }}> <span>Email me about each new order</span></label>
+  <input type="hidden" name="order_alert_to" value="{{ SS.order_alert_to }}">
+  <a href="{{ url_for('admin_receipt_sample') }}" target="_blank">See a sample receipt</a>
+  <button class="btn">Save</button>
+</form>
+{% endblock %}

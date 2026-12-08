@@ -145,12 +145,13 @@ def _set(con, oid, **cols):
             pass
 
 
-def deliver(con, outbox_id, kind, by_hand=False, spare=0):
+def deliver(con, outbox_id, kind, by_hand=False, spare=0, identity=None):
     """Send one Messages row as an email (if that part of the farm sends real email) and record what happened.
 
     Never raises. Returns the new status. by_hand: a person pressed Send again (skips the farm's own daily
     limit, but not Resend's). spare: for the farm's own notices (a new order), leave the day's last `spare`
     emails for customers; past that the notice isn't sent at all (not held: by the evening it's old news).
+    identity: for a friend's shop, {"name": sender name, "reply_to": where replies go}.
     """
     try:
         row = con.execute("SELECT * FROM outbox WHERE id=?", (outbox_id,)).fetchone()
@@ -178,7 +179,7 @@ def deliver(con, outbox_id, kind, by_hand=False, spare=0):
                  email_note="Held: the farm's daily email limit ({}) was reached. It goes out after the evening reset.".format(daily_limit(con)))
             return "waiting"
         outcome, note = m.send_result(row["recipient"], row.get("subject") or "Gooseberry Bridge Farm", row["body"],
-                                      row.get("email_html") or None)
+                                      row.get("email_html") or None, **(identity or {}))
         tries = int(row.get("email_tries") or 0) + 1
         if outcome == "sent":
             _set(con, outbox_id, email_status="sent", email_kind=kind, email_tries=tries, email_sent_at=iso(now), email_note="", email_next_try="")
@@ -200,7 +201,7 @@ def deliver(con, outbox_id, kind, by_hand=False, spare=0):
         return None
 
 
-def retry_due(con, now=None, limit=25):
+def retry_due(con, now=None, limit=25, identity=None):
     """Send the waiting emails whose time has come. Each one is claimed first, so two workers never send it twice."""
     now = now or utcnow()
     stale = iso(now - dt.timedelta(minutes=10))
@@ -218,7 +219,7 @@ def retry_due(con, now=None, limit=25):
             con.commit()
         if getattr(cur, "rowcount", 1) != 1:
             continue  # another worker got it
-        deliver(con, oid, kind)
+        deliver(con, oid, kind, identity=identity)
         done += 1
     return done
 
@@ -233,17 +234,26 @@ def _db_path():
     return os.environ.get("PLAYDATE_DB") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "playdates.db")
 
 
+EXTRA = {}  # friends' shops: key -> (a function that opens its database, a function that gives its identity)
+
+
+def _farm_con():
+    con = dbcompat.connect(_db_path(), timeout=15, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    return con
+
+
 def _retry_now():
-    con = None
-    try:
-        con = dbcompat.connect(_db_path(), timeout=15, isolation_level=None)
-        con.row_factory = sqlite3.Row
-        retry_due(con)
-    except Exception as e:  # noqa: BLE001
-        mailer._log("FARM MAIL retry run failed: {}: {}".format(type(e).__name__, e))
-    finally:
-        if con is not None:
-            con.close()
+    for opens, identity in [(_farm_con, lambda con: None)] + list(EXTRA.values()):
+        con = None
+        try:
+            con = opens()
+            retry_due(con, identity=identity(con))
+        except Exception as e:  # noqa: BLE001  one shop's trouble never holds up another's
+            mailer._log("FARM MAIL retry run failed: {}: {}".format(type(e).__name__, e))
+        finally:
+            if con is not None:
+                con.close()
 
 
 def kick():

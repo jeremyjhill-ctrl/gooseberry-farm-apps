@@ -3,24 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{{ SS.shop_name }}{% endblock %} · Gooseberry Bridge Farm</title>
+<title>{% block title %}{{ SS.shop_name }}{% endblock %} · {{ SITE }}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
-<link rel="icon" href="/favicon.ico?v=1" sizes="32x32"><link rel="icon" href="/icon.svg?v=1" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
-</head>
+{% if STORE %}<link rel="icon" href="{{ url_for('static', filename='stores/' ~ STORE.key ~ '.svg') }}" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Lora:wght@500;600&display=swap" rel="stylesheet">
+<style>:root{--green:{{ STORE.colors.main }};--green-dk:{{ STORE.colors.dark }};--tint:{{ STORE.colors.tint }};--ground:{{ STORE.colors.ground }};--ink:#2A1F24;--muted:#665860}
+h1,h2,h3,.brand b,.stat b,.product .ph,.credit .left{font-family:Lora,Georgia,serif}.product .ph{color:{{ STORE.colors.main }}}.brand small{color:#F0D9E0}
+.adminbar{background:{{ STORE.colors.dark }}}.adminbar a{color:#F0D9E0}.note{color:#4A3A41}
+.storehead{align-items:center;text-align:center;background:#fff;border:1px solid var(--line)}.storehead img{width:320px;max-width:86%;height:auto}
+.storefoot{border-top:1px solid var(--line);margin-top:10px;padding:22px 20px 34px;text-align:center;font-size:14px;color:var(--muted)}.storefoot p{margin:4px 0}</style>
+{% else %}<link rel="icon" href="/favicon.ico?v=1" sizes="32x32"><link rel="icon" href="/icon.svg?v=1" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
+{% endif %}</head>
 <body>
 {% block topbar %}{% endblock %}
-{% if is_admin() %}<div class="adminbar noprint"><div class="in"><span>{% if SS.shop_hidden %}<b>The shop is hidden from customers.</b> You're seeing it because you're logged in.{% else %}You're logged in as the farm.{% endif %}</span>
-  <span><a href="{{ url_for('admin_home') }}">Shop admin</a> · <a href="{{ url_for('admin_scan') }}">Scan a pass</a></span></div></div>{% endif %}
+{% if is_admin() %}<div class="adminbar noprint"><div class="in"><span>{% if SS.shop_hidden %}<b>The shop is hidden from customers.</b> You're seeing it because you're logged in.{% else %}You're logged in{{ '' if STORE else ' as the farm' }}.{% endif %}</span>
+  <span><a href="{{ url_for('admin_home') }}">Shop admin</a>{% if not STORE %} · <a href="{{ url_for('admin_scan') }}">Scan a pass</a>{% endif %}</span></div></div>{% endif %}
 <header class="top"><div class="in">
-  <a class="brand" href="{% block brandlink %}{{ url_for('home') }}{% endblock %}" style="color:#fff;text-decoration:none"><small>Gooseberry Bridge Farm</small><b>{% block heading %}{{ SS.shop_name }}{% endblock %}</b></a>
+  <a class="brand" href="{% block brandlink %}{{ url_for('home') }}{% endblock %}" style="color:#fff;text-decoration:none">{% if not STORE %}<small>Gooseberry Bridge Farm</small>{% endif %}<b>{% block heading %}{{ SS.shop_name }}{% endblock %}</b></a>
   {% block nav %}<nav aria-label="Shop"><a href="{{ url_for('home') }}">Shop</a><a href="{{ url_for('cart_view') }}">Cart{% if cart_count %} ({{ cart_count }}){% endif %}</a></nav>{% endblock %}
 </div></header>
 <main class="wrap {% block wrapclass %}{% endblock %}">
   {% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash" role="status">{{ m }}</div>{% endfor %}{% endwith %}
   {% block body %}{% endblock %}
 </main>
+{% if STORE and '/admin' not in request.path %}<footer class="storefoot noprint">
+  <p>Questions, or want something custom made? <a href="{{ STORE.instagram }}" target="_blank" rel="noopener">Message {{ STORE.owner }} on Instagram</a></p>
+  <p>Payments are handled by Gooseberry Bridge Farm, so that's the name you'll see on your card statement.</p>
+</footer>{% endif %}
 {{ build_footer() }}
 <script src="{{ url_for('static', filename='once.js') }}"></script>
 </body>
