@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_card.html" import product_card %}
 {% block body %}
-{% if STORE %}<section class="pagehead storehead"><h1 style="margin:0">{% if STORE.logo %}<img src="{{ url_for('static', filename=STORE.logo) }}" width="640" height="401" alt="{{ SS.shop_name }}">{% else %}{{ SS.shop_name }}{% endif %}</h1>{% for para in SS.intro.split('\n\n') %}<p style="margin:0;font-size:18px">{{ para }}</p>{% endfor %}</section>
+{% if STORE %}<section class="pagehead storehead"><h1 style="margin:0">{% if STORE.logo %}<img src="{{ url_for('static', filename=STORE.logo) }}" width="960" height="595" alt="{{ SS.shop_name }}">{% else %}{{ SS.shop_name }}{% endif %}</h1>{% for para in SS.intro.split('\n\n') %}<p style="margin:0;font-size:18px">{{ para }}</p>{% endfor %}</section>
 {% else %}<section class="pagehead"><h1>{{ SS.shop_name }}</h1>{% for para in SS.intro.split('\n\n') %}<p style="margin:0">{{ para }}</p>{% endfor %}</section>
 {% endif %}
 {% if booking_open %}

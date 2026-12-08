@@ -25,7 +25,7 @@ STORES = [
         "owner": "Emily",
         "hosts": ["charlottesthreads.gooseberrybridge.com"],
         # Main color (buttons, header), its darker shade, and a pale tint for boxes.
-        "colors": {"main": "#7A3B52", "dark": "#5A2439", "tint": "#F6E9EC", "ground": "#FBF8F5"},
+        "colors": {"main": "#732247", "dark": "#561733", "tint": "#F6E8EE", "ground": "#FBF8F5"},
         "intro": "Creating handmade pieces of love & comfort.",  # from her Instagram
         "logo": "stores/charlottesthreads-logo.png", "email_logo": "stores/charlottesthreads-email.png",
         "instagram": "https://www.instagram.com/charlottesthreads90/",  # what customers see for questions and custom orders
