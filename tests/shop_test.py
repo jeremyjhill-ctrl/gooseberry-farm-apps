@@ -1302,6 +1302,49 @@ c.post("/shop/admin/products/{}".format(CB), data=color_form(one_of_a_kind="1"),
 check("colors: a one-of-a-kind piece has none", color_product()["choices"] == "" and color_product()["stock_limit"] == 1)
 c.post("/shop/admin/products/{}/remove".format(CB))
 
+# ---------------------------------------------------------------- more photos on a product (Dec 8, 2026)
+def up(color=(200, 30, 60)):
+    import io
+    b = io.BytesIO()
+    try:
+        from PIL import Image
+        Image.new("RGB", (20, 20), color).save(b, "JPEG")
+        data = b.getvalue()
+    except ImportError:  # no picture library on the Mac: any JPEG-looking bytes do for a check
+        data = b"\xff\xd8\xff\xe0" + bytes(color) * 50
+    r = c.post("/shop/admin/products/photo", data={"photo_data": "data:image/jpeg;base64," + base64.b64encode(data).decode()})
+    return r.status_code, (r.get_json() or {}).get("name")
+
+
+st_, n1 = up()
+st2_, n2 = up((20, 120, 40))
+check("more photos: each uploads on its own", st_ == 200 and re.fullmatch(r"[a-f0-9]+\.jpg", n1 or "") and n2 != n1, (st_, n1))
+check("more photos: not a photo is refused", c.post("/shop/admin/products/photo", data={"photo_data": "hello"}).status_code == 400)
+check("more photos: staff only", Client(wsgi.application).post("/shop/admin/products/photo", data={"photo_data": "x"}).status_code in (302, 303))
+form_ = color_form(name="Photo beanie", mp_name=[n1, n2, "../../etc/passwd"], mp_color=["Blue", "Green", ""], mp_main="Oatmeal")
+c.post("/shop/admin/products/new?kind=item", data=form_, content_type="multipart/form-data")
+pb = q("SELECT * FROM shop_products WHERE name='Photo beanie'")[0]
+ph_ = json.loads(pb["photos"])
+ids_ = {x["name"]: x["id"] for x in json.loads(pb["choices"])["items"]}
+check("more photos: with no main photo, the first becomes it", pb["photo"] == n1 and ph_["main"] == ids_["Blue"], (pb["photo"], ph_))
+check("more photos: the rest are kept with their colors, junk names dropped", ph_["more"] == [{"f": n2, "c": ids_["Green"]}], ph_)
+c.post("/shop/admin/products/{}".format(pb["id"]), data=dict(form_, name="Photo beanie", mp_name=[n2, n1], mp_color=["Green", ""], mp_main="Blue",
+       ch_id=[ids_["Green"], ids_["Blue"], "", ids_["Oatmeal"]]), content_type="multipart/form-data")
+pb = q("SELECT * FROM shop_products WHERE name='Photo beanie'")[0]
+ph_ = json.loads(pb["photos"])
+check("more photos: reordered, and a color typed by name finds its id", pb["photo"] == n1 and ph_["more"] == [{"f": n2, "c": ids_["Green"]}, {"f": n1, "c": ""}] and ph_["main"] == ids_["Blue"], ph_)
+if pb["hidden"]:
+    c.post("/shop/admin/products/{}/toggle".format(pb["id"]))
+pp = body(Client(wsgi.application).get("/shop/p/{}".format(pb["id"])))
+check("more photos: small photos under the big one, named by color", pp.count('data-full=') == 3 and 'data-color="{}"'.format(ids_["Green"]) in pp and "<span>Green</span>" in pp and "<span>Blue</span>" in pp)
+check("more photos: the photos load", Client(wsgi.application).get("/shop/photos/" + n2).status_code == 200)
+ed = body(c.get("/shop/admin/products/{}".format(pb["id"])))
+check("more photos: the form shows them with their colors", ed.count('name="mp_name" value="') == 2 + 1 and 'data-name="Green"' in ed and "gallery.js" in ed, ed.count('name="mp_name"'))
+c.post("/shop/admin/products/{}".format(pb["id"]), data={"name": "Photo beanie", "price": "25", "can_pickup": "1"}, content_type="multipart/form-data")
+pb = q("SELECT * FROM shop_products WHERE name='Photo beanie'")[0]
+check("more photos: all removed, the main one stays", pb["photos"] == "" and pb["photo"] == n1 and "data-full=" not in body(Client(wsgi.application).get("/shop/p/{}".format(pb["id"]))))
+c.post("/shop/admin/products/{}/remove".format(pb["id"]))
+
 summary = {"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
            "total": len(results), "failures": failures}
 print(json.dumps(summary, indent=1))

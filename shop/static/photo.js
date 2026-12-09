@@ -47,6 +47,8 @@
     return url;
   }
 
+  window.shrinkPhoto = shrink;  // gallery.js uses it too
+
   function show(url, resetView) {
     out.value = url;
     var i = img();

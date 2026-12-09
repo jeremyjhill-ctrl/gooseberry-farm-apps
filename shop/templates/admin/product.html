@@ -81,6 +81,20 @@
     <label>{{ 'Choose a different photo' if p.photo else 'Choose a photo' }} <input type="file" accept="image/*" data-photo="photo_data"></label>
     <input type="hidden" name="photo_data" id="photo_data">
     {% if p.photo %}<label class="inline"><input type="checkbox" name="remove_photo"> <span>Remove the photo</span></label>{% endif %}
+    {% set ph = photos_of(p) %}{% set color_names = {} %}{% for x in choices_of(p)['items'] %}{% set _ = color_names.update({x.id: x.name}) %}{% endfor %}
+    <label data-photo-color hidden style="max-width:340px">Which color is this photo? <select name="mp_main" data-name="{{ color_names.get(ph.main, '') }}"></select></label>
+    <b style="font-size:14px;margin-top:6px">More photos</b>
+    <div class="muted">Optional. Add as many as {{ MAX_MORE_PHOTOS }} more. If it comes in colors, say which color each photo shows: when a shopper picks that color, its photo comes up.</div>
+    {% macro more_item(name='', color='') %}<div class="more">
+      <div class="pic"><img {% if name %}src="{{ url_for('photo', name=name) }}"{% endif %} alt=""></div>
+      <input type="hidden" name="mp_name" value="{{ name }}">
+      <label data-photo-color hidden><select name="mp_color" data-name="{{ color }}" aria-label="Which color is this photo?"></select></label>
+      <div class="row" style="gap:6px;justify-content:space-between"><button type="button" class="linkbtn" data-act="left">‹ Move up</button><button type="button" class="linkbtn" data-act="remove" style="color:var(--red)">Remove</button></div>
+    </div>{% endmacro %}
+    <div id="more_list" class="morelist" data-max="{{ MAX_MORE_PHOTOS }}" data-upload="{{ url_for('admin_product_photo') }}">{% for x in ph.more %}{{ more_item(x.f, color_names.get(x.c, '')) }}{% endfor %}</div>
+    <template id="more_item">{{ more_item() }}</template>
+    <div id="more_note" class="note" role="status" hidden></div>
+    <label>Add photos (you can pick several at once) <input type="file" id="more_pick" accept="image/*" multiple></label>
   </div>
   {% if kind != 'pass' %}{% set ch = choices_of(p) %}
   <div id="choices" data-stock style="display:flex;flex-direction:column;gap:10px">
@@ -178,5 +192,6 @@
   <form method="post" action="{{ url_for('admin_product_remove', pid=p.id) }}" onsubmit="return confirm('Remove {{ p.name|e }}? Orders and passes already sold are not affected.')"><button class="btn red ghost">Remove</button></form>
 </div>
 {% endif %}
-<script src="{{ url_for('static', filename='photo.js') }}"></script>
+<script src="{{ url_for('static', filename='photo.js') }}?b=2"></script>
+<script src="{{ url_for('static', filename='gallery.js') }}"></script>
 {% endblock %}

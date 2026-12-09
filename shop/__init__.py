@@ -66,6 +66,7 @@ STRIPE_EVENTS = ("checkout.session.completed", "checkout.session.expired",
                  "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed")
 PROCESSING_DAYS = 14       # a bank payment that's still clearing keeps its items held this long
 MAX_PENDING_PER_VISITOR = 3
+MAX_MORE_PHOTOS = 14   # photos on a product besides its main one
 MAX_CHOICES = 30       # colors (or sizes) a product can come in
 MAX_QUESTIONS = 3      # questions for the buyer per product (e.g. how to inscribe a book)
 MAX_ANSWER = 500       # characters per answer
@@ -410,6 +411,33 @@ def create_app(store=None, farm=None):
         if len(items) > MAX_CHOICES:
             errors.append("That's more than {} choices. Please split it into two products.".format(MAX_CHOICES))
         return json.dumps({"label": f.get("ch_label", "").strip()[:30] or "Color", "items": items}) if items else ""
+
+    PHOTO_NAME = re.compile(r"^[a-f0-9]+\.(jpg|png|webp)$")
+
+    def photos_of(p):
+        """A product's photos besides the main one, and which color each shows: {"main": color, "more": [{f, c}]}."""
+        try:
+            got = json.loads((p.get("photos") if hasattr(p, "get") else "") or "{}")
+            return {"main": str(got.get("main") or ""), "more": [{"f": x["f"], "c": str(x.get("c") or "")} for x in got.get("more", [])
+                                                                 if PHOTO_NAME.match(str(x.get("f", "")))][:MAX_MORE_PHOTOS]}
+        except (ValueError, TypeError, AttributeError, KeyError):
+            return {"main": "", "more": []}
+
+    def photos_from_form(f, choices):
+        """The form says which color by name (a color typed just now has no id yet)."""
+        ids = {x["name"].lower(): x["id"] for x in choices_of({"choices": choices})["items"]}
+        more = [{"f": name, "c": ids.get(color.strip().lower(), "")} for name, color in zip(f.getlist("mp_name"), f.getlist("mp_color"))
+                if PHOTO_NAME.match(name)][:MAX_MORE_PHOTOS]
+        main = ids.get(f.get("mp_main", "").strip().lower(), "")
+        return {"main": main, "more": more}
+
+    def gallery(p):
+        """Every photo of a product, main one first: [{f, c (color id), name (the color)}]. Empty without more than one."""
+        ph = photos_of(p)
+        if not p["photo"] or not ph["more"]:
+            return []
+        names = {x["id"]: x["name"] for x in choices_of(p)["items"]}
+        return [dict(x, name=names.get(x["c"], "")) for x in [{"f": p["photo"], "c": ph["main"]}] + ph["more"]]
 
     def choice_in(answers):
         """Which color a cart line is (its id), or ''."""
@@ -788,7 +816,7 @@ def create_app(store=None, farm=None):
 
     app.jinja_env.globals.update(money=money, nice_day=fp.nice_day, nice_when=nice_when, pretty_code=fp.pretty_code,
                                  booking_url=booking_url, is_admin=is_admin, photo_view=photo_view,
-                                 questions=questions, choices_of=choices_of, answers_of=answers_of, short_day=short_day, due_text=due_text,
+                                 questions=questions, choices_of=choices_of, photos_of=photos_of, gallery=gallery, MAX_MORE_PHOTOS=MAX_MORE_PHOTOS, answers_of=answers_of, short_day=short_day, due_text=due_text,
                                  method_label=method_label, W=W, STORE=store, SITE=store["name"] if store else "Gooseberry Bridge Farm",
                                  ACCENT=store["colors"]["main"] if store else "#2F5D3A",
                                  ACCENT_TINT=store["colors"]["tint"] if store else "#E8F0DD",
@@ -1892,6 +1920,11 @@ def create_app(store=None, farm=None):
                     fields["photo"] = saved
             elif f.get("remove_photo"):
                 fields["photo"] = ""
+            pics = photos_from_form(f, fields["choices"])
+            if pics["more"] and not fields.get("photo", (p or {}).get("photo")):  # no main photo: the first of the others is it
+                first = pics["more"].pop(0)
+                fields["photo"], pics["main"], fields["photo_view"] = first["f"], first["c"], json.dumps({"fit": "fill"})
+            fields["photos"] = json.dumps(pics) if pics["more"] or pics["main"] else ""
             if not errors:
                 if p:
                     sets = ", ".join("{}=?".format(k) for k in fields)
@@ -1918,6 +1951,15 @@ def create_app(store=None, farm=None):
                                pages=rows("SELECT * FROM shop_pages WHERE archived=0 ORDER BY sort, id"),
                                sold_count=sold(p["id"]) if p.get("id") else 0,
                                sold_choices=committed_by_choice(p["id"], paid_only=True) if p.get("id") else {})
+
+    @app.post("/admin/products/photo")
+    @admin_required
+    def admin_product_photo():
+        """One of a product's extra photos, uploaded as soon as it's picked. It's part of the product once the form is saved."""
+        name = save_photo(request.form.get("photo_data", ""))
+        if not name:
+            return {"error": "not a photo"}, 400
+        return {"name": name}
 
     @app.post("/admin/products/<int:pid>/toggle")
     @admin_required

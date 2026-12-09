@@ -4,7 +4,27 @@
 {% block body %}
 {% if p.page %}<a href="{{ url_for('page', slug=p.page.slug) }}" style="font-weight:700;text-decoration:none">‹ {{ p.page.title }}</a>{% else %}<a href="{{ url_for('home') }}" style="font-weight:700;text-decoration:none">‹ Shop</a>{% endif %}
 <section class="card" style="padding:0;overflow:hidden">
-  {% from '_photo.html' import photo_box %}{% if p.photo %}<div class="product" style="border:0;border-radius:0">{{ photo_box(p) }}</div>{% endif %}
+  {% from '_photo.html' import photo_box %}{% if p.photo %}<div class="product" style="border:0;border-radius:0">{{ photo_box(p, id='main_photo') }}</div>{% endif %}
+  {% set pics = gallery(p) %}{% if pics %}
+  <div class="thumbs" id="thumbs">{% for x in pics %}<button type="button" data-full="{{ url_for('photo', name=x.f) }}" data-color="{{ x.c }}" class="{{ 'on' if loop.first }}" aria-label="Photo {{ loop.index }}{{ ': ' ~ x.name if x.name }}"><img src="{{ url_for('photo', name=x.f) }}" alt="" loading="lazy">{% if x.name %}<span>{{ x.name }}</span>{% endif %}</button>{% endfor %}</div>
+  <script>
+  document.addEventListener('DOMContentLoaded', function () {  // tap a small photo, or pick a color, to see that photo
+    var box = document.getElementById('main_photo'), img = box.querySelector('img'), all = Array.prototype.slice.call(document.querySelectorAll('#thumbs button'));
+    var style = img.getAttribute('style'), whole = box.classList.contains('whole');  // how the main photo was placed
+    function show(b) {
+      var first = b === all[0];
+      img.src = b.dataset.full;
+      img.alt = b.getAttribute('aria-label');
+      img.setAttribute('style', first ? style : 'object-fit:contain');
+      box.classList.toggle('whole', first ? whole : true);
+      all.forEach(function (x) { x.classList.toggle('on', x === b); });
+    }
+    all.forEach(function (b) { b.addEventListener('click', function () { show(b); }); });
+    var pick = document.getElementById('choice');
+    function byColor() { var b = pick.value && all.filter(function (x) { return x.dataset.color === pick.value; })[0]; if (b) show(b); }
+    if (pick) { pick.addEventListener('change', byColor); window.addEventListener('pageshow', byColor); }
+  });
+  </script>{% endif %}
   <div style="padding:18px;display:flex;flex-direction:column;gap:12px">
     <h1>{{ p.name }}</h1>
     <div class="row" style="gap:10px"><span class="price" style="font-size:24px">{{ money(p.price) }}</span>
