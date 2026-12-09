@@ -1201,6 +1201,107 @@ check("the report is staff-only", "/admin/login" in (loc(Client(wsgi.application
 check("test orders stay out", "tax@example.com" not in json.dumps(q("SELECT email FROM shop_orders WHERE test=1 AND email='tax@example.com'")))
 check("the period list offers quarters and months with sales", "2025-Q1" in rep and 'value="2025-02"' in rep)
 
+# ---------------------------------------------------------------- one product in several colors (Dec 8, 2026)
+def color_form(**kw):
+    d = {"name": "Color beanie", "price": "25", "can_pickup": "1", "taxable": "1", "ch_label": "Color", "ch_id": ["", "", "", ""],
+         "ch_name": ["Green", "Blue", "", "Oatmeal"], "ch_qty": ["2", "1", "9", ""]}
+    d.update(kw)
+    return d
+
+
+def color_product():
+    return q("SELECT * FROM shop_products WHERE name LIKE 'Color beanie%' AND archived=0")[0]
+
+
+def color_buy(color=None, qty=1, client=None, pay=True, **extra):
+    g = client or Client(wsgi.application)
+    ids = {x["name"]: x["id"] for x in json.loads(color_product()["choices"] or '{"items": []}')["items"]}
+    g.post("/shop/cart/add", data=dict({"product_id": CB, "qty": qty}, **({"choice": ids.get(color, color)} if color else {}), **extra))
+    if not pay:
+        return g, None
+    r = g.post("/shop/checkout", data={"name": "Hue Buyer", "email": "hue@example.com", "phone": "4175550133", "agree": "on"})
+    if r.status_code != 302:
+        return g, body(r)
+    code = loc(r).rstrip("/").split("/")[-1]
+    g.post("/shop/pay/" + code, data={"card": "4242 4242 4242 4242"})
+    return g, code
+
+
+c.post("/shop/admin/products/new?kind=item", data=color_form(), content_type="multipart/form-data")
+cb = color_product()
+CB = cb["id"]
+ch = json.loads(cb["choices"])
+check("colors: saved with their counts, blank rows skipped", [(x["name"], x["qty"]) for x in ch["items"]] == [("Green", 2), ("Blue", 1), ("Oatmeal", None)]
+      and len({x["id"] for x in ch["items"]}) == 3 and cb["stock_limit"] is None, ch)
+CID = {x["name"]: x["id"] for x in ch["items"]}
+pg_ = body(Client(wsgi.application).get("/shop/p/{}".format(CB)))
+check("colors: a drop-down the buyer must use", '<select name="choice"' in pg_ and "Oatmeal</option>" in pg_ and "Green (only 2 left)" in pg_ and "required" in pg_)
+check("colors: the shop card says so", "Choose your color" in body(Client(wsgi.application).get("/shop/")))
+g, _ = color_buy(pay=False)
+check("colors: none chosen, nothing added", "Color beanie" not in body(g.get("/shop/cart")) or "Your cart is empty" in body(g.get("/shop/cart")))
+g, _ = color_buy("zzzzzz", pay=False)
+check("colors: a made-up color is refused", "Your cart is empty" in body(g.get("/shop/cart")))
+g, code = color_buy("Blue")
+line = q("SELECT l.* FROM shop_order_lines l JOIN shop_orders o ON o.id=l.order_id WHERE o.code=?", code)[0]
+check("colors: the order says which", line["choice"] == CID["Blue"] and json.loads(line["answers"])[0] == {"q": "Color", "a": "Blue", "choice": CID["Blue"]}, line)
+qw("UPDATE shop_orders SET test=0 WHERE code=?", code)  # (test orders are left out of the spreadsheet)
+check("colors: on the buyer's page, the admin order and the spreadsheet", "Blue" in body(g.get("/shop/order/" + code)) and "Blue" in body(c.get("/shop/admin/orders/" + code))
+      and "Color: Blue" in body(c.get("/shop/admin/orders.csv")))
+mail_ = q("SELECT body FROM outbox WHERE recipient='hue@example.com' ORDER BY id DESC LIMIT 1")
+check("colors: in the receipt", mail_ and "Color: Blue" in mail_[0]["body"], mail_)
+pg_ = body(Client(wsgi.application).get("/shop/p/{}".format(CB)))
+check("colors: a sold-out color can't be picked", "Blue (sold out)" in pg_ and re.search(r'value="%s"[^>]*disabled' % CID["Blue"], pg_))
+g, _ = color_buy("Blue", pay=False)
+check("colors: ...even by going around the menu", "Your cart is empty" in body(g.get("/shop/cart")))
+g, _ = color_buy("Green", qty=5, pay=False)
+with_green = body(g.get("/shop/cart"))
+check("colors: no more than there are", re.search(r'<option value="2" selected>', with_green), with_green[with_green.find("<select"):][:400])
+g, _ = color_buy("Green", client=g, pay=False)
+check("colors: ...adding again doesn't get around it", "as many Color beanie (Green)" in body(g.get("/shop/cart")) or re.search(r'<option value="2" selected>', body(g.get("/shop/cart"))))
+g, _ = color_buy("Oatmeal", client=g, pay=False)
+both = body(g.get("/shop/cart"))
+check("colors: two colors are two lines in the cart", both.count("<b>Color beanie</b>") == 2 and "Oatmeal" in both and "Green" in both)
+other, code2 = color_buy("Green")
+r = g.post("/shop/checkout", data={"name": "Slow", "email": "slow@example.com", "phone": "4175550133", "agree": "on"})
+check("colors: someone else got one first", r.status_code == 200 and "Only 1 Color beanie left in Green" in body(r), body(r)[:200])
+key = [k for k in re.findall(r'name="qty_([^"]+)"', body(g.get("/shop/cart")))]
+g.post("/shop/cart/update", data={"qty_" + k: "1" for k in key})
+r = g.post("/shop/checkout", data={"name": "Slow", "email": "slow@example.com", "phone": "4175550133", "agree": "on"})
+check("colors: fewer is fine", r.status_code == 302, body(r)[:300])
+late, page_ = color_buy("Green")
+check("colors: one in someone's checkout is held", page_ is None or "sold out" in str(page_) or "empty" in body(late.get("/shop/cart")), page_)
+check("colors: one without a limit keeps selling", color_buy("Oatmeal", qty=3)[1] and color_product()["choices"])
+lst = body(c.get("/shop/admin/products"))
+check("colors: the product list shows what's left of each", "Blue: 0 left" in lst and "Oatmeal: no limit" in lst, lst[lst.find("Color beanie"):][:700])
+ed = body(c.get("/shop/admin/products/{}".format(CB)))
+check("colors: the form shows how many sold", "1 sold" in ed and 'value="Green"' in ed and "checked" in ed[ed.find("has_choices"):][:60])
+# rename one, restock one, drop one
+c.post("/shop/admin/products/{}".format(CB), data=color_form(ch_id=[CID["Green"], CID["Blue"]], ch_name=["Forest green", "Blue"], ch_qty=["2", "3"]), content_type="multipart/form-data")
+pg_ = body(Client(wsgi.application).get("/shop/p/{}".format(CB)))
+check("colors: renamed, it still counts what's sold; restocked, it's back", "Forest green (sold out)" in pg_ and "Blue (only 2 left)" in pg_ and "Oatmeal" not in pg_, re.findall(r"<option value=.*?</option>", pg_))
+g, _ = color_buy("Blue", pay=False)
+c.post("/shop/admin/products/{}".format(CB), data=color_form(ch_id=[CID["Green"]], ch_name=["Forest green"], ch_qty=["9"]), content_type="multipart/form-data")
+r = g.post("/shop/checkout", data={"name": "Gone", "email": "gone@example.com", "phone": "4175550133", "agree": "on"})
+check("colors: one that's dropped while it's in a cart is caught", r.status_code == 200 and "Please choose a color" in body(r))
+check("colors: past orders keep theirs", "Blue" in body(c.get("/shop/admin/orders/" + code)))
+r = c.post("/shop/admin/products/{}".format(CB), data=color_form(ch_name=["Red", "red", "", ""], ch_qty=["1", "x", "", ""]), content_type="multipart/form-data")
+check("colors: doubles and nonsense counts are refused", "listed twice" in body(r) and "should be a number" in body(r) and "Forest green" in color_product()["choices"])
+check("colors: ...and what was typed is still there", 'value="Red"' in body(r))
+before_ = color_product()
+c.post("/shop/admin/products/{}/copy".format(CB))
+cp = q("SELECT * FROM shop_products WHERE name='Copy of Color beanie'")[0]
+check("colors: a copy keeps the colors, with nothing sold", cp["choices"] == before_["choices"] and "9 left" in body(c.get("/shop/admin/products")))
+c.post("/shop/admin/products/{}".format(CB), data={"name": "Color beanie", "price": "25", "can_pickup": "1", "stock_limit": "50"}, content_type="multipart/form-data")
+check("colors: turned off, it's an ordinary product again", color_product()["choices"] == "" and color_product()["stock_limit"] == 50
+      and 'name="choice"' not in body(Client(wsgi.application).get("/shop/p/{}".format(CB))))
+g, _ = color_buy(pay=False)
+c.post("/shop/admin/products/{}".format(CB), data=color_form(), content_type="multipart/form-data")
+r = g.post("/shop/checkout", data={"name": "Early", "email": "early@example.com", "phone": "4175550133", "agree": "on"})
+check("colors: added while it's in a cart, the buyer is asked to choose", r.status_code == 200 and "Please choose a color" in body(r))
+c.post("/shop/admin/products/{}".format(CB), data=color_form(one_of_a_kind="1"), content_type="multipart/form-data")
+check("colors: a one-of-a-kind piece has none", color_product()["choices"] == "" and color_product()["stock_limit"] == 1)
+c.post("/shop/admin/products/{}/remove".format(CB))
+
 summary = {"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
            "total": len(results), "failures": failures}
 print(json.dumps(summary, indent=1))

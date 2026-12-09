@@ -218,6 +218,9 @@ def ensure_schema(con):
     # Refunds, added Nov 29, 2026: refunds happen in Stripe; the farm marks them here so the sales-tax report subtracts them.
     add_column(con, "shop_orders", "refunded_amount", "REAL")
     add_column(con, "shop_orders", "refunded_at", "TEXT DEFAULT ''")
+    # Choices (Dec 8, 2026): one product in several colors or sizes, each with its own count.
+    add_column(con, "shop_products", "choices", "TEXT DEFAULT ''")  # JSON: {"label": "Color", "items": [{"id", "name", "qty"}]}
+    add_column(con, "shop_order_lines", "choice", "TEXT DEFAULT ''")  # the id of the one they chose
     import farm_mail
     farm_mail.ensure_schema(con, add_column)  # email status on Admin > Messages (added Nov 21, 2026)
     if not con.execute("SELECT 1 FROM shop_settings WHERE key='seeded'").fetchone():

@@ -35,6 +35,12 @@
     {% if p.buyable %}
     <form method="post" action="{{ url_for('cart_add') }}" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:12px">
       <input type="hidden" name="product_id" value="{{ p.id }}">
+      {% if p.options %}
+      <label>{{ p.options_label }}
+        <select name="choice" id="choice" required><option value="">Choose one</option>
+          {% for x in p.options %}<option value="{{ x.id }}" {% if x.left is not none %}data-left="{{ x.left }}"{% endif %} {{ 'disabled' if x.left == 0 }} {{ 'selected' if x.id == request.args.get('choice') and x.left != 0 }}>{{ x.name }}{% if x.left == 0 %} (sold out){% elif x.left is not none and x.left <= 5 and not p.hide_left %} (only {{ x.left }} left){% endif %}</option>
+          {% endfor %}</select></label>
+      {% endif %}
       {% for q in questions(p) %}
       {% if q.photo %}
       <div class="photoq" data-photo-q="{{ loop.index0 }}" style="display:flex;flex-direction:column;gap:6px">
@@ -60,11 +66,24 @@
           <select name="qty">{% for n in range(1, ([p.left or 10, p.per_order_limit or 10, 10]|min) + 1) %}<option>{{ n }}</option>{% endfor %}</select></label>{% endif %}
         <button class="btn" style="flex:1">Add to cart</button>
       </div>
-      {% if questions(p) %}<div class="muted" style="font-size:14px">Want each one different? Add them to your cart one at a time, each with its own answers.</div>{% endif %}
+      {% if p.options %}<div class="muted" style="font-size:14px">Want more than one {{ p.options_label|lower }}? Add them to your cart one at a time.</div>
+      <script>
+      (function () {  // only as many as there are of the one they picked
+        var pick = document.getElementById('choice'), qty = pick.form.querySelector('select[name=qty]');
+        if (!qty) return;
+        function limit() {
+          var o = pick.options[pick.selectedIndex], most = o && o.dataset.left ? Number(o.dataset.left) : 99;
+          Array.prototype.forEach.call(qty.options, function (x) { x.hidden = x.disabled = Number(x.value) > most; });
+          if (Number(qty.value) > most) qty.value = String(most);
+        }
+        pick.addEventListener('change', limit); window.addEventListener('pageshow', limit); limit();
+      })();
+      </script>
+      {% elif questions(p) %}<div class="muted" style="font-size:14px">Want each one different? Add them to your cart one at a time, each with its own answers.</div>{% endif %}
       {% endif %}
     </form>
     {% if p.one_of_a_kind %}<div class="muted">There's only this one. Once it's sold, it's gone.</div>
-    {% elif p.left is not none and p.left <= 10 and not p.hide_left %}<div class="muted">Only {{ p.left }} left.</div>{% endif %}
+    {% elif not p.options and p.left is not none and p.left <= 10 and not p.hide_left %}<div class="muted">Only {{ p.left }} left.</div>{% endif %}
     {% elif p.state == 'upcoming' %}<div class="warn">On sale {{ nice_when(p.page.starts_at) }}.</div>
     {% elif p.state == 'ended' %}<div class="warn">This sale has ended.</div>
     {% elif p.left == 0 %}<div class="warn">{{ 'This one has been sold.' if p.one_of_a_kind else 'Sold out.' }}</div>

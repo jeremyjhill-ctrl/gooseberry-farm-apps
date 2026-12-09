@@ -66,6 +66,7 @@ STRIPE_EVENTS = ("checkout.session.completed", "checkout.session.expired",
                  "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed")
 PROCESSING_DAYS = 14       # a bank payment that's still clearing keeps its items held this long
 MAX_PENDING_PER_VISITOR = 3
+MAX_CHOICES = 30       # colors (or sizes) a product can come in
 MAX_QUESTIONS = 3      # questions for the buyer per product (e.g. how to inscribe a book)
 MAX_ANSWER = 500       # characters per answer
 CUSTOM_PHOTO_MAX = 10 * 1024 * 1024  # a buyer's reference photo (shrunk to about 3000 px on their phone first)
@@ -374,10 +375,57 @@ def create_app(store=None, farm=None):
                             WHERE l.product_id = ? AND o.status = 'paid'""", (pid,)).fetchone()
         return int(r[0] or 0)
 
+    def committed_by_choice(pid, paid_only=False):
+        """{choice id: how many are sold (or in someone's checkout right now)}."""
+        return {r["choice"]: int(r["n"]) for r in rows(
+            """SELECT l.choice, SUM(l.qty) AS n FROM shop_order_lines l JOIN shop_orders o ON o.id = l.order_id
+               WHERE l.product_id = ? AND l.choice <> '' AND (o.status = 'paid' OR (o.status = 'pending' AND o.hold_expires > ?))
+               GROUP BY l.choice""", pid, "9999" if paid_only else now().isoformat())}
+
+    def choices_of(p):
+        """The colors (or sizes) a product comes in: {"label": "Color", "items": [{id, name, qty}]}. qty None: no limit."""
+        try:
+            got = json.loads((p.get("choices") if hasattr(p, "get") else "") or "{}")
+            return {"label": str(got.get("label") or "Color"),
+                    "items": [{"id": str(x["id"]), "name": str(x["name"]), "qty": x.get("qty")} for x in got.get("items", [])][:MAX_CHOICES]}
+        except (ValueError, TypeError, AttributeError, KeyError):
+            return {"label": "Color", "items": []}
+
+    def choices_from_form(f, errors):
+        """The colors typed on the product form. A color keeps its id when it's renamed, so what's sold still counts."""
+        items, seen = [], set()
+        for cid, name, qty in zip(f.getlist("ch_id"), f.getlist("ch_name"), f.getlist("ch_qty")):
+            name, qty = name.strip()[:60], qty.strip()
+            if not name:
+                continue
+            if name.lower() in seen:
+                errors.append("{} is listed twice.".format(name))
+            seen.add(name.lower())
+            n = int(qty) if re.fullmatch(r"\d{1,5}", qty) else None
+            if qty and n is None:
+                errors.append("How many {} to sell should be a number.".format(name))
+            if not re.fullmatch(r"[0-9a-f]{6}", cid) or cid in {x["id"] for x in items}:
+                cid = secrets.token_hex(3)
+            items.append({"id": cid, "name": name, "qty": n})
+        if len(items) > MAX_CHOICES:
+            errors.append("That's more than {} choices. Please split it into two products.".format(MAX_CHOICES))
+        return json.dumps({"label": f.get("ch_label", "").strip()[:30] or "Color", "items": items}) if items else ""
+
+    def choice_in(answers):
+        """Which color a cart line is (its id), or ''."""
+        return next((a["choice"] for a in answers if a.get("choice")), "")
+
     def decorate(p):
         p = dict(p)
         p["credits"] = product_credits(p["id"]) if p["kind"] == "pass" else []
         p["left"] = None if p["stock_limit"] in (None, "") else max(0, int(p["stock_limit"]) - committed(p["id"]))
+        ch = choices_of(p)
+        p["options_label"], p["options"] = ch["label"], ch["items"]
+        if p["options"]:  # each color has its own count, instead of one for the whole product
+            taken = committed_by_choice(p["id"])
+            for x in p["options"]:
+                x["left"] = None if x["qty"] is None else max(0, x["qty"] - taken.get(x["id"], 0))
+            p["left"] = None if any(x["left"] is None for x in p["options"]) else sum(x["left"] for x in p["options"])
         p["page"] = row("SELECT * FROM shop_pages WHERE id=?", p["page_id"]) if p["page_id"] else None
         p["state"] = page_state(p["page"])
         p["buyable"] = (not p["hidden"] and not p["archived"] and p["state"] == "open" and (p["left"] is None or p["left"] > 0)
@@ -740,7 +788,7 @@ def create_app(store=None, farm=None):
 
     app.jinja_env.globals.update(money=money, nice_day=fp.nice_day, nice_when=nice_when, pretty_code=fp.pretty_code,
                                  booking_url=booking_url, is_admin=is_admin, photo_view=photo_view,
-                                 questions=questions, answers_of=answers_of, short_day=short_day, due_text=due_text,
+                                 questions=questions, choices_of=choices_of, answers_of=answers_of, short_day=short_day, due_text=due_text,
                                  method_label=method_label, W=W, STORE=store, SITE=store["name"] if store else "Gooseberry Bridge Farm",
                                  ACCENT=store["colors"]["main"] if store else "#2F5D3A",
                                  ACCENT_TINT=store["colors"]["tint"] if store else "#E8F0DD",
@@ -841,6 +889,16 @@ def create_app(store=None, farm=None):
             qty = 1
             owner = {"gift": None, "name": ""}
         answers, missing = [], []
+        chosen = None
+        if p["options"]:
+            chosen = next((x for x in p["options"] if x["id"] == request.form.get("choice")), None)
+            if not chosen:
+                flash("Please choose a {}.".format(p["options_label"].lower()))
+                return redirect(url_for("product", pid=pid))
+            if chosen["left"] == 0:
+                flash("Sorry, {} is sold out.".format(chosen["name"]))
+                return redirect(url_for("product", pid=pid))
+            answers.append({"q": p["options_label"], "a": chosen["name"], "choice": chosen["id"]})
         bad_photo = False
         for i, q in enumerate(questions(p)):
             if q["photo"]:
@@ -878,8 +936,12 @@ def create_app(store=None, farm=None):
             want = min(want, int(p["per_order_limit"]) - others)
         if p["left"] is not None:
             want = min(want, p["left"] - others)
+        if chosen and chosen["left"] is not None:
+            ca = cart_answers()
+            same = sum(n for k, n in c.items() if pid_of(k) == pid and k != key and choice_in(ca.get(k, [])) == chosen["id"])
+            want = min(want, chosen["left"] - same)
         if want <= 0:
-            flash("You already have as many {} in your cart as you can buy.".format(p["name"]))
+            flash("You already have as many {} in your cart as you can buy.".format("{} ({})".format(p["name"], chosen["name"]) if chosen else p["name"]))
             return redirect(url_for("cart_view"))
         c[key] = want
         session["cart"] = c
@@ -983,6 +1045,20 @@ def create_app(store=None, farm=None):
                                           else "Only {} {} left.".format(p["left"], p["name"]))
                         elif p["per_order_limit"] and n > int(p["per_order_limit"]):
                             errors.append("You can buy up to {} {} per order.".format(p["per_order_limit"], p["name"]))
+                        if p["options"] and p["buyable"]:  # enough of each color?
+                            mine = {}
+                            for l in lines:
+                                if l["product"]["id"] == pid:
+                                    cid = choice_in(l["answers"])
+                                    mine[cid] = mine.get(cid, 0) + l["qty"]
+                            have = {x["id"]: x for x in p["options"]}
+                            for cid, k in mine.items():
+                                x = have.get(cid)
+                                if not x:
+                                    errors.append("Please choose a {} for {}: take it out of your cart and add it again.".format(p["options_label"].lower(), p["name"]))
+                                elif x["left"] is not None and x["left"] < k:
+                                    errors.append("Sorry, {} in {} just sold out.".format(p["name"], x["name"]) if x["left"] == 0
+                                                  else "Only {} {} left in {}.".format(x["left"], p["name"], x["name"]))
                     ready_on, pickup_when = "", ""
                     if not errors and t["market"]:
                         pick = next((x for x in market_choices(lines, con) if x["iso"] == market_day), None)
@@ -1016,9 +1092,9 @@ def create_app(store=None, farm=None):
                             p = l["product"]
                             gifts = [l["owner"]["name"]] if p["kind"] == "pass" else []
                             con.execute("""INSERT INTO shop_order_lines(order_id, product_id, kind, name, unit_price, qty, fulfillment, taxable, gift_for,
-                                           answers) VALUES (?,?,?,?,?,?,?,?,?,?)""", (oid, p["id"], p["kind"], p["name"], p["price"], l["qty"],
+                                           answers, choice) VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (oid, p["id"], p["kind"], p["name"], p["price"], l["qty"],
                                                                          how_for(p, how), p["taxable"], json.dumps(gifts),
-                                                                         json.dumps(l["answers"]) if l["answers"] else ""))
+                                                                         json.dumps(l["answers"]) if l["answers"] else "", choice_in(l["answers"])))
                         con.execute("COMMIT")
                         return redirect(url_for("pay", code=code))
                 except Exception:
@@ -1805,6 +1881,9 @@ def create_app(store=None, farm=None):
                     errors.append("Please fill in all three box measurements (length, width, height), or leave them all blank.")
                 fields["ship_box"] = "x".join("{:g}".format(d) for d in dims) if all(dims) else ""
                 fields["ship_profile_id"] = f.get("ship_profile_id", type=int) or None
+            fields["choices"] = choices_from_form(f, errors) if kind != "pass" and not fields["one_of_a_kind"] else ""
+            if fields["choices"]:
+                fields["stock_limit"] = None  # each color has its own count
             if fields["one_of_a_kind"]:
                 fields["stock_limit"], fields["per_order_limit"] = 1, 1  # just the one
             if f.get("photo_data", "").startswith("data:"):
@@ -1837,7 +1916,8 @@ def create_app(store=None, farm=None):
             p["credits"] = product_credits(p["id"]) if p.get("id") else []
         return render_template("admin/product.html", p=p, kind=kind, errors=errors, types=credit_types(), profiles=ship_profiles(),
                                pages=rows("SELECT * FROM shop_pages WHERE archived=0 ORDER BY sort, id"),
-                               sold_count=sold(p["id"]) if p.get("id") else 0)
+                               sold_count=sold(p["id"]) if p.get("id") else 0,
+                               sold_choices=committed_by_choice(p["id"], paid_only=True) if p.get("id") else {})
 
     @app.post("/admin/products/<int:pid>/toggle")
     @admin_required

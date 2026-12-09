@@ -82,15 +82,61 @@
     <input type="hidden" name="photo_data" id="photo_data">
     {% if p.photo %}<label class="inline"><input type="checkbox" name="remove_photo"> <span>Remove the photo</span></label>{% endif %}
   </div>
+  {% if kind != 'pass' %}{% set ch = choices_of(p) %}
+  <div id="choices" data-stock style="display:flex;flex-direction:column;gap:10px">
+    <b style="font-size:14px">Colors or other choices</b>
+    <div class="muted">Optional. For one thing that comes in several colors (or sizes): list them here, and shoppers pick from a drop-down menu. Each has its own count, and shows "sold out" when it's gone.</div>
+    <label class="inline" style="font-weight:700"><input type="checkbox" id="has_choices" {{ 'checked' if ch['items'] }}> <span>This comes in different colors or choices</span></label>
+    <div id="choice_box" class="card" style="padding:12px;gap:10px" {{ 'hidden' if not ch['items'] }}>
+      <label style="max-width:260px">What are they choosing? <input type="text" name="ch_label" maxlength="30" value="{{ ch.label }}" placeholder="Color"></label>
+      <div id="choice_rows" style="display:flex;flex-direction:column;gap:8px">
+        {% for x in ch['items'] + ([{'id': '', 'name': '', 'qty': none}] * (1 if ch['items'] else 3)) %}
+        <div class="row choice" style="flex-wrap:nowrap;align-items:end;gap:8px">
+          <input type="hidden" name="ch_id" value="{{ x.id }}">
+          <label style="flex:2;min-width:0">Choice <input type="text" name="ch_name" maxlength="60" value="{{ x.name }}" placeholder="Forest green" autocomplete="off"></label>
+          <label style="flex:1;min-width:0">How many <input type="text" name="ch_qty" inputmode="numeric" value="{{ x.qty if x.qty is not none else '' }}" placeholder="no limit" autocomplete="off"></label>
+          <span class="muted" style="width:54px;flex:none;font-size:13px;padding-bottom:12px">{% if x.id %}{{ sold_choices.get(x.id, 0) }} sold{% endif %}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <button type="button" class="btn ghost small" id="choice_more" style="align-self:flex-start">+ Add another</button>
+      <div class="muted">"How many" is the total to sell, counting any already sold. Leave it blank for no limit. To remove a choice, clear its name.</div>
+    </div>
+    <script>
+    (function () {
+      var on = document.getElementById('has_choices'), box = document.getElementById('choice_box'), list = document.getElementById('choice_rows');
+      function show() {  // unticked: not sent, so the product goes back to a single count
+        box.hidden = !on.checked;
+        box.querySelectorAll('input').forEach(function (i) { i.disabled = !on.checked; });
+        var one = document.getElementById('one_of_a_kind'), all = document.querySelector('input[name=stock_limit]');
+        if (all) all.closest('label').hidden = on.checked || (one && one.checked);
+      }
+      on.addEventListener('change', show);
+      window.addEventListener('load', function () {
+        var one = document.getElementById('one_of_a_kind');
+        if (one) one.addEventListener('change', show);
+        show();
+      });
+      document.getElementById('choice_more').addEventListener('click', function () {
+        var row = list.lastElementChild.cloneNode(true);
+        row.querySelectorAll('input').forEach(function (i) { i.value = ''; });
+        row.querySelector('span.muted').textContent = '';
+        list.appendChild(row);
+        row.querySelector('input[name=ch_name]').focus();
+      });
+    })();
+    </script>
+  </div>
+  {% endif %}
   <div style="display:flex;flex-direction:column;gap:10px">
     <b style="font-size:14px">Questions for the buyer</b>
     <div class="muted">Optional. Each question shows a box on the product page above Add to cart, for example
-      <i>{{ 'What color would you like?' if STORE else 'How would you like it inscribed?' }}</i>, or a photo upload{% if not STORE %} (<i>A photo of your pet</i>){% endif %}. Their answers and photos appear on the order, the receipt email and the orders spreadsheet.</div>
+      <i>{{ 'What name should I stitch on it?' if STORE else 'How would you like it inscribed?' }}</i>, or a photo upload{% if not STORE %} (<i>A photo of your pet</i>){% endif %}. Their answers and photos appear on the order, the receipt email and the orders spreadsheet.</div>
     {% set qs = questions(p) %}
     {% for i in range(3) %}{% set q = qs[i] if i < qs|length else {} %}
     <div class="card" style="padding:12px;gap:8px">
       <label>Question {{ i + 1 }} <input type="text" name="q_label_{{ i }}" maxlength="200" value="{{ q.label or '' }}"
-        placeholder="{{ ('What color would you like?' if STORE else 'How would you like it inscribed?') if i == 0 else 'Leave blank for no question' }}"></label>
+        placeholder="{{ ('What name should I stitch on it?' if STORE else 'How would you like it inscribed?') if i == 0 else 'Leave blank for no question' }}"></label>
       <div class="row">
         <label class="inline"><input type="radio" name="q_long_{{ i }}" value="0" {{ 'checked' if not q.long and not q.photo }}> <span>One line</span></label>
         <label class="inline"><input type="radio" name="q_long_{{ i }}" value="1" {{ 'checked' if q.long }}> <span>A bigger box (a few sentences)</span></label>
