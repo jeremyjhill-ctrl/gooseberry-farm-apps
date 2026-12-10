@@ -1,0 +1,21 @@
+{# A friend's "About me" section on her shop page. Each part shows only if its box is ticked and it has something in it. #}
+{% macro about_section(SS, STORE) %}
+{% set show_photo = SS.about_photo_on and SS.about_photo %}
+{% set show_heading = SS.about_heading_on and SS.about_heading %}
+{% set show_name = SS.about_name_on and SS.about_name %}
+{% set show_text = SS.about_text_on and SS.about_text %}
+{% set show_ig = SS.about_ig_on and STORE.instagram %}
+{% if SS.about_on and (show_photo or show_heading or show_name or show_text or show_ig) %}
+<section class="card about" id="about">
+  {% if show_photo %}<div class="aboutpic {{ 'circle' if SS.about_photo_shape == 'circle' }}"><img src="{{ url_for('photo', name=SS.about_photo) }}" alt="{{ STORE.owner }}" loading="lazy"></div>{% endif %}
+  {% if show_heading or show_name or show_text or show_ig %}
+  <div class="abouttext">
+    {% if show_heading %}<h2>{{ SS.about_heading }}</h2>{% endif %}
+    {% if show_name %}<p class="aboutname">{{ SS.about_name }}</p>{% endif %}
+    {% if show_text %}{% for para in SS.about_text.split('\n\n') if para.strip() %}<p>{{ para.strip()|replace('\n', ' ') }}</p>{% endfor %}{% endif %}
+    {% if show_ig %}<div><a class="btn ghost" href="{{ STORE.instagram }}" target="_blank" rel="noopener">Follow along on Instagram</a></div>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+{% endmacro %}

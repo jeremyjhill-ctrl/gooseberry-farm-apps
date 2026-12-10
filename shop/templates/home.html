@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% from "_card.html" import product_card %}
+{% from "store/_about.html" import about_section %}
 {% block body %}
 {% if STORE %}<section class="pagehead storehead"><h1 style="margin:0">{% if STORE.logo %}<img src="{{ url_for('static', filename=STORE.logo) }}" width="960" height="595" alt="{{ SS.shop_name }}">{% else %}{{ SS.shop_name }}{% endif %}</h1>{% for para in SS.intro.split('\n\n') %}<p style="margin:0;font-size:18px">{{ para }}</p>{% endfor %}</section>
 {% else %}<section class="pagehead"><h1>{{ SS.shop_name }}</h1>{% for para in SS.intro.split('\n\n') %}<p style="margin:0">{{ para }}</p>{% endfor %}</section>
 {% endif %}
+{% if STORE and SS.about_where == 'above' %}{{ about_section(SS, STORE) }}{% endif %}
 {% if booking_open %}
 <a class="card bookplay" href="{{ booking_url('/book') }}">
   <div><h2 style="margin:0">Book a playdate</h2>
@@ -27,4 +29,5 @@
 </section>
 {% endif %}
 {% if not pages and not products %}<section class="card"><p style="margin:0">Nothing's for sale right now. Check back soon!</p></section>{% endif %}
+{% if STORE and SS.about_where != 'above' %}{{ about_section(SS, STORE) }}{% endif %}
 {% endblock %}

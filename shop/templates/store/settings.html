@@ -40,6 +40,71 @@
   <button class="btn">Save</button>
   <div class="muted">Sales tax is added for you: {{ SS.tax_rate }}% on orders picked up or shipped in Missouri, none out of state. The farm files it.</div>
 </form>
+<form method="post" action="{{ url_for('admin_settings_about') }}" class="card" id="about">
+  <h2>About me</h2>
+  <div class="muted">An optional section on your shop page with your photo and a little about you. Untick any part to leave it off; what you wrote is kept.</div>
+  <label class="inline"><input type="checkbox" name="about_on" value="1" {{ 'checked' if SS.about_on }}> <span><b>Show it on my shop</b></span></label>
+  <div class="row" style="gap:16px">
+    <span>Where:</span>
+    <label class="inline"><input type="radio" name="about_where" value="below" {{ 'checked' if SS.about_where != 'above' }}> <span>Below my items</span></label>
+    <label class="inline"><input type="radio" name="about_where" value="above" {{ 'checked' if SS.about_where == 'above' }}> <span>Above my items</span></label>
+  </div>
+  <div class="aboutpart">
+    <label class="inline"><input type="checkbox" name="about_heading_on" value="1" {{ 'checked' if SS.about_heading_on }}> <span>Show a heading</span></label>
+    <input type="text" name="about_heading" maxlength="80" value="{{ SS.about_heading }}" placeholder="Meet the maker" aria-label="Heading">
+  </div>
+  <div class="aboutpart">
+    <label class="inline"><input type="checkbox" name="about_photo_on" value="1" {{ 'checked' if SS.about_photo_on }}> <span>Show a photo</span></label>
+    <div class="row" style="gap:16px;align-items:flex-start">
+      <div id="about_pic" class="aboutpreview {{ 'circle' if SS.about_photo_shape == 'circle' }}">{% if SS.about_photo %}<img src="{{ url_for('photo', name=SS.about_photo) }}" alt="Your About me photo">{% else %}<span class="muted">No photo yet</span>{% endif %}</div>
+      <div style="display:flex;flex-direction:column;gap:10px;flex:1;min-width:200px">
+        <label>{{ 'Choose a different photo' if SS.about_photo else 'Choose a photo' }} <input type="file" accept="image/*" data-about-photo></label>
+        <input type="hidden" name="photo_data">
+        <div class="row" style="gap:16px">
+          <label class="inline"><input type="radio" name="about_photo_shape" value="rounded" {{ 'checked' if SS.about_photo_shape != 'circle' }}> <span>Rounded corners</span></label>
+          <label class="inline"><input type="radio" name="about_photo_shape" value="circle" {{ 'checked' if SS.about_photo_shape == 'circle' }}> <span>Circle</span></label>
+        </div>
+        {% if SS.about_photo %}<label class="inline"><input type="checkbox" name="remove_photo" value="1"> <span>Remove the photo</span></label>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="aboutpart">
+    <label class="inline"><input type="checkbox" name="about_name_on" value="1" {{ 'checked' if SS.about_name_on }}> <span>Show my name</span></label>
+    <input type="text" name="about_name" maxlength="80" value="{{ SS.about_name }}" placeholder="{{ STORE.owner }}" aria-label="Your name">
+  </div>
+  <div class="aboutpart">
+    <label class="inline"><input type="checkbox" name="about_text_on" value="1" {{ 'checked' if SS.about_text_on }}> <span>Show my story</span></label>
+    <textarea name="about_text" rows="6" maxlength="3000" aria-label="Your story" placeholder="A few sentences about you and what you make. Leave a blank line between paragraphs.">{{ SS.about_text }}</textarea>
+  </div>
+  {% if STORE.instagram %}<label class="inline"><input type="checkbox" name="about_ig_on" value="1" {{ 'checked' if SS.about_ig_on }}> <span>Show a "Follow along on Instagram" button</span></label>{% endif %}
+  <div class="row" style="gap:8px"><button class="btn">Save</button>
+    <a class="btn ghost" href="{{ url_for('home') }}#about" target="_blank">See my shop</a></div>
+</form>
+<script>
+(function () {
+  // Shrink the chosen photo in the browser (like product photos) and show it.
+  var input = document.querySelector('[data-about-photo]'), form = input.form, box = document.getElementById('about_pic');
+  input.addEventListener('change', function () {
+    var file = input.files[0]; if (!file) return;
+    var url = URL.createObjectURL(file), pic = new Image();
+    pic.onload = function () {
+      var k = Math.min(1, 1200 / Math.max(pic.naturalWidth, pic.naturalHeight));
+      var c = document.createElement('canvas'); c.width = Math.round(pic.naturalWidth * k); c.height = Math.round(pic.naturalHeight * k);
+      var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(pic, 0, 0, c.width, c.height);
+      var data = c.toDataURL('image/jpeg', 0.85);
+      form.querySelector('[name=photo_data]').value = data;
+      box.innerHTML = ''; var img = new Image(); img.alt = ''; img.src = data; box.appendChild(img);
+      form.querySelector('[name=about_photo_on]').checked = true;
+      URL.revokeObjectURL(url);
+    };
+    pic.onerror = function () { alert("That photo couldn't be opened. Try a JPG or PNG."); };
+    pic.src = url;
+  });
+  form.querySelectorAll('[name=about_photo_shape]').forEach(function (r) {
+    r.addEventListener('change', function () { box.classList.toggle('circle', r.value === 'circle' && r.checked); });
+  });
+})();
+</script>
 <form method="post" action="{{ url_for('admin_settings_email') }}" class="card" id="email">
   <h2>Receipt emails</h2>
   <label>Thank-you note at the top <textarea name="receipt_thanks" rows="3" maxlength="1500">{{ SS.receipt_thanks }}</textarea></label>

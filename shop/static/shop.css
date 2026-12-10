@@ -210,3 +210,18 @@ button:disabled{opacity:.6;cursor:wait}
 .more.loading img{opacity:.4}
 .more:first-child [data-act=left]{visibility:hidden}
 .more .linkbtn{font-size:13px}
+
+/* A friend's "About me" on her shop page: photo beside the words, or above them on a phone. */
+.about{flex-direction:row;align-items:center;gap:28px;padding:24px}
+.about .aboutpic{flex:0 0 280px}
+.about .aboutpic img{width:100%;height:auto;border-radius:16px;display:block}
+.about .aboutpic.circle img{aspect-ratio:1;object-fit:cover;border-radius:50%}
+.about .abouttext{flex:1;display:flex;flex-direction:column;gap:10px;min-width:0}
+.about .abouttext h2,.about .abouttext p{margin:0}
+.about .abouttext p{font-size:17px;line-height:1.55}
+.about .aboutname{font-weight:800;color:var(--green)}
+@media (max-width:680px){.about{flex-direction:column;text-align:center;gap:16px}.about .aboutpic{flex-basis:auto;width:min(280px,80%)}}
+.aboutpart{display:flex;flex-direction:column;gap:6px;padding-top:10px;border-top:1px solid var(--line)}
+.aboutpreview{width:150px;min-height:150px;border:1px dashed var(--line);border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.aboutpreview img{width:100%;height:auto;display:block}
+.aboutpreview.circle{border-radius:50%;height:150px}.aboutpreview.circle img{height:100%;object-fit:cover}

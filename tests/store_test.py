@@ -254,10 +254,42 @@ em.post("/admin/visibility", {"which": "shop", "hidden": "0"})
 check("she opens her shop", "Green beanie" in body(guest.get("/")))
 check("the farm's shop is still hidden", "shop is closed" in body(Person(FARM).get("/shop/")))
 
+# ---------------------------------------------------------------- About me
+PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+sett = body(em.get("/admin/settings"))
+check("Settings has an About me section, off to start", 'id="about"' in sett and not re.search(r'name="about_on" value="1" checked', sett))
+check("no About me on her shop until she turns it on", 'class="card about"' not in body(guest.get("/")))
+about = {"about_heading_on": "1", "about_heading": "Meet the maker", "about_photo_on": "1", "photo_data": PNG,
+         "about_name_on": "1", "about_name": "Emily Guske", "about_text_on": "1",
+         "about_text": "I crochet every evening.\r\n\r\nEach hat is made to keep someone warm.", "about_ig_on": "1", "about_where": "below"}
+r = em.post("/admin/settings/about", about)
+check("saving without Show it on my shop keeps it off", 'class="card about"' not in body(guest.get("/")) and "Emily Guske" in body(em.get("/admin/settings")))
+em.post("/admin/settings/about", dict(about, about_on="1", photo_data=""))
+home = body(guest.get("/"))
+pic = json.loads(q("SELECT value FROM shop_settings WHERE key='about_photo'")[0]["value"])
+check("then it shows: heading, photo, name, story in paragraphs, Instagram button", 'class="card about"' in home and "Meet the maker" in home
+      and "/photos/" + pic in home and "Emily Guske" in home and "<p>I crochet every evening.</p>" in home
+      and "<p>Each hat is made to keep someone warm.</p>" in home and "Follow along on Instagram" in home, home[home.find('class="card about"'):][:900])
+check("the photo is kept when she saves without choosing a new one", pic and guest.get("/photos/" + pic).status_code == 200)
+check("below her items to start", home.find('class="card about"') > home.find("Green beanie"))
+em.post("/admin/settings/about", dict(about, about_on="1", photo_data="", about_where="above", about_photo_shape="circle",
+                                      about_name_on="", about_ig_on="", about_text="<script>x</script>"))
+home = body(guest.get("/"))
+check("above her items when she picks that, photo in a circle", -1 < home.find('class="card about"') < home.find("Green beanie") and 'aboutpic circle' in home)
+check("unticked parts are left off but kept", "Emily Guske" not in home and "Follow along on Instagram" not in home
+      and "Emily Guske" in body(em.get("/admin/settings")))
+check("her story can't add code to the page", "<script>x</script>" not in home and "&lt;script&gt;" in home)
+em.post("/admin/settings/about", dict(about, about_on="1", photo_data="", remove_photo="1", about_heading_on="", about_name_on="", about_text_on="", about_ig_on=""))
+check("with nothing ticked, there's no empty box", 'class="card about"' not in body(guest.get("/")))
+check("removing the photo", json.loads(q("SELECT value FROM shop_settings WHERE key='about_photo'")[0]["value"]) == "")
+check("the farm's shop has no About me", Person(FARM).post("/shop/admin/settings/about", about).status_code in (302, 404)
+      and not [x for x in q("SELECT key FROM shop_settings WHERE key LIKE 'about%'", store="")])
+em.post("/admin/settings/about", dict(about, about_on="1", photo_data=""))
+
 # ---------------------------------------------------------------- what customers see
 home, prod = body(guest.get("/")), body(guest.get("/p/{}".format(hat["id"])))
 check("logo, Instagram, and whose name is on the card statement", "charlottesthreads-logo.png" in home and "instagram.com/charlottesthreads90" in home and "card statement" in home)
-check("her email isn't on the public pages", "emily" not in (home + prod).lower().replace("message emily on instagram", ""), "")
+check("her email isn't on the public pages", "emily@example.com" not in home + prod and "mailto:" not in home + prod, "")
 check("local pickup, lower 48, no farm wording", "Local pickup" in home and "lower 48 states" in prod and "$7" in prod
       and not any(w in home + prod for w in ("Farm pickup", "at the farm", "playdate", "Playdate", "Book a")))
 check("the logo and icon load", guest.get("/static/stores/charlottesthreads-logo.png").status_code == 200 and guest.get("/static/stores/charlottesthreads.svg").status_code == 200)

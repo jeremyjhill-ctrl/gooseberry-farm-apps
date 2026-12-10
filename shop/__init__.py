@@ -150,7 +150,18 @@ def store_defaults(store):
         "email_signoff": "With thanks,\n" + store["owner"],
         "shop_emails": True,
         "email_daily_limit": STORE_EMAILS_PER_DAY,
+        # "About me" on the shop page (Dec 9, 2026): off until she turns it on. Each part has its own Show box,
+        # so something can be written and kept without showing.
+        "about_on": False, "about_where": "below",
+        "about_heading": "Meet the maker", "about_heading_on": True,
+        "about_photo": "", "about_photo_on": True, "about_photo_shape": "rounded",
+        "about_name": "", "about_name_on": True,
+        "about_text": "", "about_text_on": True,
+        "about_ig_on": False,
     }
+
+
+ABOUT_LIMITS = {"about_heading": 80, "about_name": 80, "about_text": 3000}
 
 
 LABEL_SIZES = {"PDF_4x6": "4×6 label printer", "PDF": "Plain paper (8.5×11)"}
@@ -2821,6 +2832,31 @@ def create_app(store=None, farm=None):
         save_setting("market_dates", [days[k] for k in sorted(days)])
         flash("Saved market pickup." + (" Added {} market day{}.".format(added, "" if added == 1 else "s") if added else ""))
         return redirect(url_for("admin_settings") + "#market")
+
+    @app.post("/admin/settings/about")
+    @admin_required
+    def admin_settings_about():
+        """A friend's "About me" section on her shop page: a heading, photo, name, her story and an Instagram button,
+        each with its own Show box, plus whether it sits above or below the products."""
+        if not store:
+            abort(404)
+        f = request.form
+        for k, most in ABOUT_LIMITS.items():
+            save_setting(k, f.get(k, "").replace("\r\n", "\n").strip()[:most])
+        for k in ("about_on", "about_heading_on", "about_photo_on", "about_name_on", "about_text_on", "about_ig_on"):
+            save_setting(k, f.get(k) == "1")
+        save_setting("about_where", "above" if f.get("about_where") == "above" else "below")
+        save_setting("about_photo_shape", "circle" if f.get("about_photo_shape") == "circle" else "rounded")
+        if f.get("photo_data", "").startswith("data:"):
+            saved = save_photo(f["photo_data"])
+            if saved:
+                save_setting("about_photo", saved)
+            else:
+                flash("That photo couldn't be saved. Try a JPG or PNG.")
+        elif f.get("remove_photo") == "1":
+            save_setting("about_photo", "")
+        flash("About me saved." if f.get("about_on") == "1" else "About me saved. It's not on your shop until you tick Show it on my shop.")
+        return redirect(url_for("admin_settings") + "#about")
 
     @app.post("/admin/settings/email")
     @admin_required
