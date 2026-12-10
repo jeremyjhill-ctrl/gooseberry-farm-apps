@@ -56,3 +56,10 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   (shop/__init__.py), and new admin menu items need an `{% if not STORE %}`.
 - Friends never get the farm's Stripe dashboard, Shippo, refunds, tax rate or other people's orders.
 - `tests/store_test.py` (also on Postgres). Publish runs it.
+
+## Bakery new-order emails (Dec 10, 2026)
+- Mollie gets "New order #… · $… · name · item" (bakery/emails.py `compose_alert`): app orders when reserved, card orders
+  when paid; none when she marks an app order paid herself. Settings: `orderAlerts`, `orderAlertTo` (default
+  mollie@gooseberrybridge.com). Reply-to is the customer. Sent once per order (`"alert"` in the order's `mailed` list).
+- The heading and note above the preorder cards are settings too (`chooseHeading`, `chooseNote`).
+- Built in the Nov 14 "Mollie's bakery / farm apps" chat on top of published build 19766d7, with nothing pending.

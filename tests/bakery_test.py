@@ -161,7 +161,24 @@ check("reserved email has the payment buttons' links and note", "venmo.com" in r
 check("app order gets 'confirmed' once Mollie marks it paid", sum(1 for x in subjects if x.startswith("Order #1002 is confirmed")) == 1, subjects)
 act(action="markPaid", id=app_id)
 check("no duplicate email if marked paid twice", sum(1 for m in wsgi.bakery.mailer.sent if m["subject"].startswith("Order #1002 is confirmed")) == 1)
-check("emails go to the customer", all(m["to"] == "buyer@example.com" for m in sent))
+check("customers' emails go to the customer", all(m["to"] == "buyer@example.com" for m in sent if m["subject"].startswith("Order #")))
+
+# ---- Mollie's new-order emails (Dec 10, 2026)
+alerts = [m for m in wsgi.bakery.mailer.sent if m["subject"].startswith("New order")]
+check("Mollie gets an email for the card order", sum(1 for m in alerts if m["subject"].startswith("New order #1001")) == 1, [m["subject"] for m in alerts])
+check("Mollie gets an email for the app order when it's reserved", sum(1 for m in alerts if m["subject"].startswith("New order #1002")) == 1, [m["subject"] for m in alerts])
+a2 = next((m for m in alerts if m["subject"].startswith("New order #1002")), {"text": "", "to": "", "reply_to": ""})
+check("...saying it's waiting for an app payment", "Reserved: waiting for $33.95" in a2["text"] and "Mark paid" in a2["text"], a2["text"][:300])
+check("new-order emails go to Mollie, and replying reaches the customer",
+      all(m["to"] == "mollie@gooseberrybridge.com" and m.get("reply_to") == "buyer@example.com" for m in alerts), alerts[:1])
+check("no second email to Mollie when she marks an app order paid herself", len(alerts) == 2, [m["subject"] for m in alerts])
+code, res = act(action="saveSettings", settings={"orderAlertTo": "not an email"})
+check("a mistyped new-order address is refused", code == 400 and "doesn't look right" in str(res), res)
+act(action="saveSettings", settings={"orderAlerts": False})
+check("Mollie can switch new-order emails off", admin()["settings"]["orderAlerts"] is False)
+act(action="saveSettings", settings={"orderAlerts": True, "chooseHeading": "Open preorders", "chooseNote": "Each one has its own menu."})
+_, shop = api("GET", "api/shop")
+check("the heading and how-it-works note reach the shop page", shop["settings"].get("chooseHeading") == "Open preorders" and shop["settings"].get("chooseNote") == "Each one has its own menu.", shop["settings"])
 
 # ---- pickup windows (Mollie sets dated time slots; customers pick one)
 act(action="setBakeOpen", bakeId=T, open=True)

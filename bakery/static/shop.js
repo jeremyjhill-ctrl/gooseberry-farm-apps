@@ -273,7 +273,7 @@ window.Shop = (function () {
       app().innerHTML = `${hero('Preorders', s.intro)}
         <main class="wrap">${demo}
           ${data.bakes.length
-            ? `<h2 class="section-head">Choose your preorder</h2><div class="bake-cards">${data.bakes.map(bakeCard).join('')}</div>`
+            ? `<h2 class="section-head">${h(s.chooseHeading || 'Open preorders')}</h2>${s.chooseNote ? `<p class="choose-note">${h(s.chooseNote)}</p>` : ''}<div class="bake-cards">${data.bakes.map(bakeCard).join('')}</div>`
             : `<div class="banner closed">Preorders are closed right now. Check back soon!</div>`}
         </main>${footer()}`;
       return;

@@ -82,3 +82,32 @@ def compose(kind, o, s, order_url):
             "Questions? Just reply to this email.\n{}".format(shop),
         ])
     return subject, body
+
+
+def compose_alert(o, s, admin_url, demo=False):
+    """Mollie's own heads-up about a new order (Dec 10, 2026). Replying reaches the customer."""
+    c = o["customer"]
+    first = o["lines"][0]["name"] if o["lines"] else "an order"
+    more = len(o["lines"]) - 1
+    subject = "New order #{} \u00b7 {} \u00b7 {} \u00b7 {}{}".format(
+        o["number"], store.money(o["total"]), c["name"], first, " + {} more".format(more) if more > 0 else "")
+    if o.get("payMethod") == "app":
+        pay_by = _when(store.iso(store.hold_until(o, s)), s.get("timezone"))
+        status = "Reserved: waiting for {} by Venmo, Cash App or PayPal (by {}). Tap Mark paid when it arrives.".format(
+            store.money(o["total"]), pay_by)
+    elif demo:
+        status = "Demo mode: marked paid without a real payment."
+    else:
+        status = "Paid {} by card through Stripe.".format(store.money(o.get("amountPaid") or o["total"]))
+    parts = [status]
+    if o.get("bakeName"):
+        parts.append("Preorder: {}".format(o["bakeName"]))
+    who = ["Customer: {}".format(c["name"]), "Email: {}".format(c["email"])]
+    if c.get("phone"):
+        who.append("Phone: {}".format(c["phone"]))
+    parts += ["\n".join(who), "What they ordered:\n" + _lines(o), _pickup(o).replace("You said you'd come", "They said they'd come")]
+    if o.get("allergyNote"):
+        parts.append("Allergy note: {}".format(o["allergyNote"]))
+    parts.append("Your orders: {}".format(admin_url))
+    parts.append("Reply to this email to reach {}.".format(c["name"].split(" ")[0] or c["name"]))
+    return subject, "\n\n".join(parts)

@@ -358,6 +358,8 @@ window.Admin = (function () {
       ${f('tagline', 'Tagline')}
       ${f('intro', 'Welcome message <span class="muted">(optional)</span>', `Shown at the top of the shop, above every ${BAKE.toLowerCase()}. Each ${BAKE.toLowerCase()} has its own note too.`, 'area')}
       ${f('dietaryNote', 'Dietary note', 'Shown in the green box at the top.', 'area')}
+      ${f('chooseHeading', `Heading above the ${BAKES.toLowerCase()}`, `Shown when more than one ${BAKE.toLowerCase()} is open, e.g. “Open preorders”.`)}
+      ${f('chooseNote', 'How preorders work', 'A sentence or two under that heading. Press Return for a new paragraph.', 'area')}
       ${f('contactNote', 'Contact line', 'Shown at the bottom of the page.')}
       <label class="field"><span>Most of one item per order</span><input type="number" name="perOrderMax" min="1" max="99" value="${s.perOrderMax}" /><small>Customers who reach this see “Limit ${h(s.perOrderMax)} per order. Need more? Contact Mollie.”</small></label>
       <label class="field"><span>Show “Only X left” at</span><input type="number" name="lowStockAt" min="0" max="999" value="${s.lowStockAt == null ? 5 : s.lowStockAt}" /><small>Items with this many or fewer left show the count. Use 0 to never show it.</small></label>
@@ -365,6 +367,10 @@ window.Admin = (function () {
       <label class="switch"><input type="checkbox" name="askAllergies" ${s.askAllergies ? 'checked' : ''} /> Ask about allergies</label>
       ${f('allergyPrompt', 'Allergy question', '', 'area')}
       ${f('thankYouNote', 'Thank-you message', 'Shown after someone pays.', 'area')}
+      <h2 style="margin-top:26px">New-order emails</h2>
+      <p class="muted small">Get an email for each new order: card orders once they’re paid, app orders as soon as they’re reserved (so you can watch for the payment). Reply to it to reach the customer.</p>
+      <label class="switch"><input type="checkbox" name="orderAlerts" ${s.orderAlerts ? 'checked' : ''} /> Email me about new orders</label>
+      ${f('orderAlertTo', 'Send them to', 'Your email address.')}
       <h2 style="margin-top:26px">Venmo, Cash App & PayPal</h2>
       <p class="muted small">Customers can reserve their order and send payment by app. You mark it paid when it arrives. Fill in only the apps you use. Leave all three blank to turn this off.</p>
       <label class="switch"><input type="checkbox" name="appPayEnabled" ${s.appPayEnabled ? 'checked' : ''} /> Offer paying by app</label>

@@ -164,6 +164,26 @@ def create_app():
                 o = store.find_order(state, order_id)
                 if o:
                     o.setdefault("mailProblems", []).append(kind)
+        # Mollie's own new-order email: app orders when reserved, card orders when paid.
+        # (An app order she marks paid herself doesn't need another email.)
+        if kind == "reserved" or (kind == "paid" and order.get("payMethod") != "app"):
+            alert_mollie(order_id, settings)
+
+    def alert_mollie(order_id, settings):
+        to = (settings.get("orderAlertTo") or "").strip()
+        if not settings.get("orderAlerts") or not to:
+            return
+        with changing() as state:
+            o = store.find_order(state, order_id)
+            if not o or "alert" in o.setdefault("mailed", []):
+                return
+            o["mailed"].append("alert")
+            order = json.loads(json.dumps(o))
+        try:
+            subject, text = emails.compose_alert(order, settings, site() + "admin", demo=demo)
+            mail.send_result(to, subject, text, reply_to=order["customer"]["email"])
+        except Exception:  # noqa: BLE001  a heads-up email must never break an order
+            app.logger.exception("New-order email to Mollie failed")
 
     # ---------------------------------------------------------------- pages
     @app.get("/")

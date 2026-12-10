@@ -83,6 +83,13 @@ DEFAULT_SETTINGS = {
     "shopName": "Mollie's Farmhouse Bakery",
     "tagline": "Gluten-free holiday baking from Gooseberry Bridge Farm",
     "intro": "",  # shop-wide welcome; each Bake has its own note
+    # Above the preorder cards when more than one is open (Dec 10, 2026)
+    "chooseHeading": "Open preorders",
+    "chooseNote": ("Mollie bakes for specific pickups. Each one below has its own menu, pickup day and place, and order "
+                   "deadline, so pick the one that fits your plans. New preorders open throughout the season. Check back often!"),
+    # Email Mollie about each new order (Dec 10, 2026): card orders once paid, app orders once reserved.
+    "orderAlerts": True,
+    "orderAlertTo": "mollie@gooseberrybridge.com",
     "dietaryNote": "Everything is gluten-free, dairy-free, soy-free, seed-oil-free and free of artificial dyes, made in a 100% gluten-free kitchen.",
     "contactEmail": "mollie@gooseberrybridge.com",
     "contactNote": "Questions? Email mollie@gooseberrybridge.com or message Mollie's Farmhouse Bakery on Facebook.",
@@ -401,7 +408,7 @@ def first_pickup(bake):
 def public_shop(state, now):
     """Shop-wide wording plus every Bake customers can see: those taking orders and those opening later."""
     s = state["settings"]
-    keys = ["shopName", "tagline", "intro", "dietaryNote", "contactNote", "timezone",
+    keys = ["shopName", "tagline", "intro", "dietaryNote", "contactNote", "timezone", "chooseHeading", "chooseNote",
             "perOrderMax", "lowStockAt", "askPickupTime", "askAllergies", "allergyPrompt", "thankYouNote"]
     shown = [b for b in state["bakes"] if bake_phase(b, now) in ("open", "upcoming")]
     shown.sort(key=lambda b: (bake_phase(b, now) != "open", first_pickup(b), parse_ms(b.get("deadline")) or 9e15, b["name"]))
@@ -658,13 +665,18 @@ def admin_action(state, a, now):
     if action == "saveSettings":
         v = a.get("settings") or {}
         for k in ["shopName", "tagline", "intro", "dietaryNote", "contactEmail", "contactNote",
-                  "allergyPrompt", "thankYouNote", "appPayNote"]:
+                  "allergyPrompt", "thankYouNote", "appPayNote", "chooseHeading", "chooseNote"]:
             if k in v:
                 s[k] = clean(v[k], 1000)
         for k in ["venmo", "cashapp", "paypal"]:
             if k in v:
                 s[k] = re.sub(r"\s+", "", clean(v[k], 80))
-        for k in ["askPickupTime", "askAllergies", "appPayEnabled"]:
+        if "orderAlertTo" in v:
+            to = clean(v["orderAlertTo"], 200)
+            if to and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", to):
+                raise UserError("The new-order email address doesn't look right.")
+            s["orderAlertTo"] = to
+        for k in ["askPickupTime", "askAllergies", "appPayEnabled", "orderAlerts"]:
             if k in v:
                 s[k] = bool(v[k])
         if "appPayDiscountPct" in v:
