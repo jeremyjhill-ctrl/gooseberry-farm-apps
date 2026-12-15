@@ -225,3 +225,5 @@ button:disabled{opacity:.6;cursor:wait}
 .aboutpreview{width:150px;min-height:150px;border:1px dashed var(--line);border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .aboutpreview img{width:100%;height:auto;display:block}
 .aboutpreview.circle{border-radius:50%;height:150px}.aboutpreview.circle img{height:100%;object-fit:cover}
+.shipnotice{background:var(--tint);border:2px solid var(--green);border-radius:12px;padding:12px 16px;font-weight:700;text-align:center}
+.shipnotice p{margin:0}.shipnotice p+p{margin-top:4px}

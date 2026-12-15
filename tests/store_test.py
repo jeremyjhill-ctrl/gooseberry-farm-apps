@@ -286,6 +286,29 @@ check("the farm's shop has no About me", Person(FARM).post("/shop/admin/settings
       and not [x for x in q("SELECT key FROM shop_settings WHERE key LIKE 'about%'", store="")])
 em.post("/admin/settings/about", dict(about, about_on="1", photo_data=""))
 
+# ---------------------------------------------------------------- shipping notice
+NOTE = "Orders placed through Thursday will ship starting Friday."
+sett = body(em.get("/admin/settings"))
+check("Settings has a shipping notice, off to start", 'id="notice"' in sett and 'name="ship_notice_until"' in sett and "shipnotice" not in body(guest.get("/")))
+em.post("/admin/settings/notice", {"ship_notice": NOTE, "ship_notice_until": ""})
+check("written but not ticked: not shown", NOTE not in body(guest.get("/")))
+em.post("/admin/settings/notice", {"ship_notice_on": "1", "ship_notice": NOTE, "ship_notice_until": "2099-12-31"})
+shopper = Person(HOST)
+shopper.post("/cart/add", {"product_id": str(hat["id"]), "qty": "1"})
+pages = {"shop": "/", "item": "/p/{}".format(hat["id"]), "cart": "/cart", "checkout": "/checkout"}
+seen = {k: NOTE in body(shopper.get(v)) for k, v in pages.items()}
+check("ticked: across the shop, each item, the cart and checkout", all(seen.values()), seen)
+check("...not on her admin pages", 'class="shipnotice"' not in body(em.get("/admin")) and "Showing" in body(em.get("/admin/settings")))
+check("...and in the sample receipt", NOTE in body(em.get("/admin/receipt-sample")))
+em.post("/admin/settings/notice", {"ship_notice_on": "1", "ship_notice": NOTE, "ship_notice_until": "2020-01-01"})
+check("after its show-until date it's gone by itself", NOTE not in body(guest.get("/")) and NOTE not in body(em.get("/admin/receipt-sample")))
+r = em.post("/admin/settings/notice", {"ship_notice_on": "1", "ship_notice": NOTE, "ship_notice_until": "next week"})
+check("a date that isn't a date isn't saved", json.loads(q("SELECT value FROM shop_settings WHERE key='ship_notice_until'")[0]["value"]) == "2020-01-01")
+em.post("/admin/settings/notice", {"ship_notice_on": "1", "ship_notice": "<b>x</b>", "ship_notice_until": ""})
+check("the notice can't add code to the page", "<b>x</b>" not in body(guest.get("/")) and "&lt;b&gt;x" in body(guest.get("/")))
+check("the farm's shop doesn't show her notice", NOTE not in body(Person(FARM).get("/shop/")) and not q("SELECT key FROM shop_settings WHERE key LIKE 'ship_notice%'", store=""))
+em.post("/admin/settings/notice", {"ship_notice_on": "1", "ship_notice": NOTE, "ship_notice_until": "2099-12-31"})  # on for the receipts below
+
 # ---------------------------------------------------------------- what customers see
 home, prod = body(guest.get("/")), body(guest.get("/p/{}".format(hat["id"])))
 check("logo, Instagram, and whose name is on the card statement", "charlottesthreads-logo.png" in home and "instagram.com/charlottesthreads90" in home and "card statement" in home)
@@ -336,6 +359,7 @@ receipt = [m for m in M.sent if m["to"] == "pat@example.com"]
 alert = [m for m in M.sent if m["to"] == "emily@example.com"]
 check("the buyer gets one receipt, from Charlotte's Threads, replies to Emily", len(receipt) == 1 and receipt[0]["name"] == "Charlotte's Threads" and receipt[0]["reply_to"] == "emily@example.com", receipt[:1])
 check("the receipt's links go to her address", "https://{}/order/{}".format(HOST, code) in receipt[0]["text"] and FARM not in receipt[0]["text"] + receipt[0]["html"])
+check("the receipt carries the shipping notice", NOTE in receipt[0]["text"] and NOTE in receipt[0]["html"])
 check("the receipt looks like hers", "charlottesthreads-email.png" in receipt[0]["html"] and "email-logo.png" not in receipt[0]["html"] and "#2F5D3A" not in receipt[0]["html"] and "family farm" not in receipt[0]["text"])
 check("Emily hears about the order; the farm's inbox doesn't", len(alert) == 1 and "https://{}/admin/orders/".format(HOST) in alert[0]["text"] and not [m for m in M.sent if "gooseberrybridge.com" in m["to"]])
 n = len(M.sent)

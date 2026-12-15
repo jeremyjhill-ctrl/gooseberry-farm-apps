@@ -25,6 +25,7 @@ h1,h2,h3,.brand b,.stat b,.product .ph,.credit .left{font-family:Lora,Georgia,se
   {% block nav %}<nav aria-label="Shop"><a href="{{ url_for('home') }}">Shop</a><a href="{{ url_for('cart_view') }}">Cart{% if cart_count %} ({{ cart_count }}){% endif %}</a></nav>{% endblock %}
 </div></header>
 <main class="wrap {% block wrapclass %}{% endblock %}">
+  {% if SHIP_NOTICE %}<div class="shipnotice" role="note">{% for para in SHIP_NOTICE.split('\n') if para.strip() %}<p>{{ para }}</p>{% endfor %}</div>{% endif %}
   {% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash" role="status">{{ m }}</div>{% endfor %}{% endwith %}
   {% block body %}{% endblock %}
 </main>

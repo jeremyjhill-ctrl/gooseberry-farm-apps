@@ -3,6 +3,16 @@
 {% block wrapclass %}narrow{% endblock %}
 {% block body %}
 <h1>Settings</h1>
+<form method="post" action="{{ url_for('admin_settings_notice') }}" class="card" id="notice">
+  {% set live = ship_notice() %}
+  <div class="row between"><h2>Shipping notice</h2><span class="tag {{ '' if live else 'grey' }}">{{ 'Showing' if live else 'Off' }}</span></div>
+  <div class="muted">For a delay, like a trip or the holidays. It shows across the top of the shop, each item, the cart and checkout, and in receipt emails. The shop stays open.</div>
+  <label class="inline"><input type="checkbox" name="ship_notice_on" value="1" {{ 'checked' if SS.ship_notice_on }}> <span><b>Show it</b></span></label>
+  <label>The notice <textarea name="ship_notice" rows="3" maxlength="400" placeholder="Orders placed through Thursday will ship starting Friday. Thank you for your patience!">{{ SS.ship_notice }}</textarea></label>
+  <label style="max-width:240px">Show until (optional) <input type="date" name="ship_notice_until" value="{{ SS.ship_notice_until }}"></label>
+  <div class="muted">It shows through the end of that day, then turns itself off.{% if SS.ship_notice_on and SS.ship_notice_until and not live and SS.ship_notice %} That day has passed, so it's not showing now.{% endif %}</div>
+  <button class="btn">Save</button>
+</form>
 <form method="post" action="{{ url_for('admin_settings_shipping') }}" class="card" id="shipping">
   <h2>Shipping</h2>
   <div class="muted">What buyers pay. The shop ships to the lower 48 states; you buy the postage.</div>

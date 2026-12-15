@@ -19,6 +19,7 @@
 </table>
 
 {% for d in due %}<p style="margin:12px 0;padding:12px 14px;background:{{ ACCENT_TINT }};border-radius:10px"><b>{{ d }}</b></p>{% endfor %}
+{% if notice %}<p style="margin:12px 0;padding:12px 14px;background:{{ ACCENT_TINT }};border-radius:10px;border-left:4px solid {{ ACCENT }}"><b>{% for x in notice.split('\n') if x.strip() %}{{ x }}{% if not loop.last %}<br>{% endif %}{% endfor %}</b></p>{% endif %}
 {% if pickup_note %}<p style="margin:12px 0">{{ pickup_note }}</p>{% endif %}
 {% if ship_to %}<p style="margin:12px 0"><b>We'll ship to:</b><br>{% for x in ship_to %}{{ x }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
 

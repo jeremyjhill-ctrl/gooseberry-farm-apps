@@ -76,6 +76,9 @@ MARKET_HOURS = ("09:00", "13:00")    # a new market day's hours unless changed
 METHOD_ORDER = ("ship", "pickup", "fmo")
 
 DEFAULT_SETTINGS = {
+    # A note across the top of the shop, cart and checkout, and in receipts, for a delay (Dec 14, 2026). Off until turned on;
+    # with a date it switches itself off after that day.
+    "ship_notice_on": False, "ship_notice": "", "ship_notice_until": "",
     "shop_name": "Gooseberry Bridge Farm Shop",
     "intro": "Passes, bundles and goodies from our little farm in Rogersville, Missouri.",
     "shop_hidden": True,       # starts hidden: customers see it only after Staci opens it (it's on the test card for now)
@@ -161,6 +164,7 @@ def store_defaults(store):
     }
 
 
+NOTICE_PAGES = {"home", "page", "product", "cart_view", "checkout"}  # where shoppers see the shipping notice
 ABOUT_LIMITS = {"about_heading": 80, "about_name": 80, "about_text": 3000}
 
 
@@ -840,9 +844,20 @@ def create_app(store=None, farm=None):
         if store and request.endpoint in STORE_OFF:
             abort(404)
 
+    def ship_notice():
+        """The shipping notice, if it's on, has words, and its last day hasn't passed ("" otherwise)."""
+        s = settings()
+        if not s.get("ship_notice_on") or not (s.get("ship_notice") or "").strip():
+            return ""
+        until = s.get("ship_notice_until") or ""
+        if until and now().date().isoformat() > until:
+            return ""
+        return s["ship_notice"].strip()
+
     @app.context_processor
     def inject():
-        return {"SS": settings(), "cart_count": sum(cart().values())}
+        return {"SS": settings(), "cart_count": sum(cart().values()),
+                "SHIP_NOTICE": ship_notice() if request.endpoint in NOTICE_PAGES else "", "ship_notice": ship_notice}
 
     @app.before_request
     def before():
@@ -1498,6 +1513,8 @@ def create_app(store=None, farm=None):
         lines += ["Sales tax: {}".format(money(o["tax"])), "Total paid: {}".format(money(o["total"]))]
         for d in due_text(o):
             lines += ["", d]
+        if ship_notice():
+            lines += ["", ship_notice()]
         if pickup_note:
             lines += ["", pickup_note]
         if ship_to:
@@ -1517,7 +1534,7 @@ def create_app(store=None, farm=None):
             lines += ["", "----", "TERMS YOU AGREED TO" + (" ({})".format(agreed_when(o)) if agreed_when(o) else "")]
             for t in terms:
                 lines += ["", t]
-        html = render_template("email/receipt.html", first=first_name(o), thanks=thanks, code=code, items=items,
+        html = render_template("email/receipt.html", first=first_name(o), thanks=thanks, notice=ship_notice(), code=code, items=items,
                                shipping=money(o["shipping"]) if float(o["shipping"] or 0) else "", tax=money(o["tax"]),
                                total=money(o["total"]), due=due_text(o), pickup_note=pickup_note, ship_to=ship_to, passes=passes,
                                booking_text=booking_text,
@@ -1632,7 +1649,7 @@ def create_app(store=None, farm=None):
         thanks = [x.strip() for x in (s.get("receipt_thanks") or "").split("\n\n") if x.strip()]
         qr = "data:image/png;base64," + base64.b64encode(qr_png("https://example.com/sample")).decode() if qrcode else ""
         frame = email_frame("Thank you for your order from " + s["shop_name"], "Sample receipt")
-        return render_template("email/receipt.html", first="Sarah", thanks=thanks, code="SAMP-LE12",
+        return render_template("email/receipt.html", first="Sarah", thanks=thanks, notice=ship_notice(), code="SAMP-LE12",
                                items=[{"qty": 1, "name": "Cable-knit hat", "amount": "$30", "note": "", "answers": [{"q": "Color", "a": "Oatmeal", "url": ""}]}] if store else
                                      [{"qty": 1, "name": "Farm Sampler Bundle", "amount": "$115", "note": "A gift for The Miller family", "answers": []},
                                       {"qty": 1, "name": "Custom Painted Pet Ornament", "amount": "$45", "note": "",
@@ -2832,6 +2849,30 @@ def create_app(store=None, farm=None):
         save_setting("market_dates", [days[k] for k in sorted(days)])
         flash("Saved market pickup." + (" Added {} market day{}.".format(added, "" if added == 1 else "s") if added else ""))
         return redirect(url_for("admin_settings") + "#market")
+
+    @app.post("/admin/settings/notice")
+    @admin_required
+    def admin_settings_notice():
+        """The shipping notice: on or off, its words, and (optionally) the last day it shows."""
+        f = request.form
+        until = f.get("ship_notice_until", "").strip()
+        try:
+            until = dt.date.fromisoformat(until).isoformat() if until else ""
+        except ValueError:
+            flash("Pick the show-until date from the calendar, or leave it blank.")
+            return redirect(url_for("admin_settings") + "#notice")
+        text = f.get("ship_notice", "").replace("\r\n", "\n").strip()[:400]
+        on = f.get("ship_notice_on") == "1"
+        save_setting("ship_notice", text)
+        save_setting("ship_notice_until", until)
+        save_setting("ship_notice_on", on)
+        if on and not text:
+            flash("Write the notice first: there's nothing to show yet.")
+        elif on and until and until < now().date().isoformat():
+            flash("Saved, but that date has already passed, so it isn't showing.")
+        else:
+            flash("The shipping notice is showing on the shop." if on else "The shipping notice is off.")
+        return redirect(url_for("admin_settings") + "#notice")
 
     @app.post("/admin/settings/about")
     @admin_required
