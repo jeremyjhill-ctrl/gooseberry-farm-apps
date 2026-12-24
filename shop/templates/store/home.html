@@ -7,9 +7,10 @@
 <div class="grid">
   <a class="stat" href="{{ url_for('admin_orders') }}" style="text-decoration:none;color:inherit"><span class="muted">Orders to ship or hand over</span><b>{{ to_ship }}</b><span class="muted">{{ orders_count }} paid order{{ '' if orders_count == 1 else 's' }} in all</span></a>
   <a class="stat" href="{{ url_for('admin_products') }}" style="text-decoration:none;color:inherit"><span class="muted">Products showing</span><b>{{ products_shown }}</b></a>
-  <a class="stat" href="{{ url_for('admin_money') }}" style="text-decoration:none;color:inherit"><span class="muted">The farm owes {{ STORE.owner }}</span><b>{{ money(owed) }}</b></a>
+  {% if HOSTED %}<a class="stat" href="{{ url_for('admin_money') }}" style="text-decoration:none;color:inherit"><span class="muted">The farm owes {{ STORE.owner }}</span><b>{{ money(owed) }}</b></a>{% endif %}
+  {% if SHELF %}<a class="stat" href="{{ url_for('shelf_home') }}" style="text-decoration:none;color:inherit"><span class="muted">On the shelf</span><b>{{ '{:,}'.format(shelf_count) }}</b><span class="muted">fabrics and supplies</span></a>{% endif %}
 </div>
-<div class="row"><a class="btn" href="{{ url_for('admin_product', kind='item') }}">+ New product</a><a class="btn ghost" href="{{ url_for('home') }}">See the shop</a></div>
+<div class="row">{% if SHELF %}<a class="btn" href="{{ url_for('shelf_add') }}">+ Add to the shelf</a>{% endif %}<a class="btn{{ ' ghost' if SHELF }}" href="{{ url_for('admin_product', kind='item') }}">+ New product</a><a class="btn ghost" href="{{ url_for('home') }}">See the shop</a></div>
 <section class="card">
   <div class="row between"><h2>Latest orders</h2><a href="{{ url_for('admin_orders') }}">All orders</a></div>
   {% for o in recent %}<div class="row between" style="border-top:1px solid #EEEFE8;padding-top:8px"><a href="{{ url_for('admin_order', code=o.code) }}"><b>{{ o.name }}</b></a><span class="muted">{{ (o.paid_at or '')[:16].replace('T', ' ') }} · {{ money(o.total) }}{% if not o.fulfilled_at %} · <span class="tag amber">To do</span>{% endif %}</span></div>
@@ -22,6 +23,7 @@
     <label><input type="radio" name="hidden" value="1" {{ 'checked' if SS.shop_hidden }}> Hidden</label></div>
   <label>Message while hidden <textarea name="message" rows="2">{{ SS.shop_hidden_message }}</textarea></label>
   <button class="btn ghost" style="align-self:flex-start">Save</button>
+  {% if OWN and stripe_mode == 'off' %}<div class="muted">The shop stays hidden until card payments are set up for it. You can see and try everything while you're signed in.</div>{% endif %}
 </form>
 <section class="card" id="visitors">
   <div class="row between"><h2>Visitors</h2><span class="tag">On the shop right now: {{ visits.now }}</span></div>

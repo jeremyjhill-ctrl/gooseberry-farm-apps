@@ -1,0 +1,29 @@
+{% extends "shelf/base.html" %}
+{% block title %}Fees and labor{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block shelf %}
+<a href="{{ url_for('shelf_kits') }}" style="font-weight:700;text-decoration:none">‹ Kits &amp; pricing</a>
+<h1>Fees and labor</h1>
+<form method="post" class="card">
+  <h2>Etsy</h2>
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+    <label>Percent of the price <input type="text" name="shelf_etsy_pct" value="{{ c.shelf_etsy_pct }}" inputmode="decimal"></label>
+    <label>Plus, each sale <input type="text" name="shelf_etsy_fixed" value="{{ '%d.%02d'|format(c.shelf_etsy_fixed // 100, c.shelf_etsy_fixed % 100) }}" inputmode="decimal"></label>
+  </div>
+  <div class="muted">Etsy today: 6.5% transaction fee + 3% payment processing = 9.5%, and 25¢ processing + 20¢ listing = 45¢ a sale. Add to the percent if you use Etsy's offsite ads.</div>
+  <h2>Your own site</h2>
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+    <label>Percent of the price <input type="text" name="shelf_site_pct" value="{{ c.shelf_site_pct }}" inputmode="decimal"></label>
+    <label>Plus, each sale <input type="text" name="shelf_site_fixed" value="{{ '%d.%02d'|format(c.shelf_site_fixed // 100, c.shelf_site_fixed % 100) }}" inputmode="decimal"></label>
+  </div>
+  <div class="muted">The card company's fee (Stripe): 2.9% + 30¢ a sale. There's no listing fee or commission on your own site.</div>
+  <h2>The margin you're aiming for</h2>
+  <label style="max-width:240px">Percent of the price you want to keep <input type="text" name="shelf_target" value="{{ c.shelf_target }}" inputmode="decimal"></label>
+  <div class="muted">Each kit shows the price that would get you there.</div>
+  <h2>Your time</h2>
+  <label class="inline"><input type="checkbox" name="shelf_labor_on" value="1" {{ 'checked' if c.shelf_labor_on }}> <span><b>Count my time as a cost</b><br><span class="muted">Off: costs are materials only. On: each kit's minutes are added at the rate below.</span></span></label>
+  <label style="max-width:240px">Hourly rate <input type="text" name="shelf_labor_rate" value="{{ '%d.%02d'|format(c.shelf_labor_rate // 100, c.shelf_labor_rate % 100) }}" inputmode="decimal"></label>
+  <button class="btn">Save</button>
+  <div class="muted">Fees are worked out on the item's price. Shipping and sales tax aren't part of it.</div>
+</form>
+{% endblock %}

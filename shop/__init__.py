@@ -138,6 +138,7 @@ STORE_OFF = {"pass_page", "pass_print", "pass_qr", "pass_card", "pass_card_style
              "gift_card_sample", "admin_credits", "admin_credit_season", "admin_credit_remove", "admin_passes", "admin_pass_new",
              "admin_scan", "admin_label", "admin_label_buy", "admin_label_print", "admin_label_void", "admin_settings_labels",
              "admin_settings_market", "admin_settings_gift_card", "admin_sales_tax", "admin_sales_tax_csv", "stripe_webhook"}
+OWN_ON = {"admin_sales_tax", "admin_sales_tax_csv", "stripe_webhook"}  # ...except in a shop that sells for itself (its own Stripe and tax report)
 
 
 def store_defaults(store):
@@ -152,7 +153,7 @@ def store_defaults(store):
         "receipt_thanks": "Thank you so much for your order! Each piece is made by hand, and your support means the world to me.",
         "email_signoff": "With thanks,\n" + store["owner"],
         "shop_emails": True,
-        "email_daily_limit": STORE_EMAILS_PER_DAY,
+        "email_daily_limit": store.get("emails_per_day", STORE_EMAILS_PER_DAY),
         # "About me" on the shop page (Dec 9, 2026): off until she turns it on. Each part has its own Show box,
         # so something can be written and kept without showing.
         "about_on": False, "about_where": "below",
@@ -181,6 +182,11 @@ def create_app(store=None, farm=None):
     database, photos, look and login, selling through the farm (`farm`, the farm's own shop app)."""
     defaults = dict(DEFAULT_SETTINGS, **store_defaults(store)) if store else DEFAULT_SETTINGS
     store_key = store["key"] if store else ""
+    # Who sells. A friend's shop is "hosted": the farm takes the cards and files the sales tax (Charlotte's Threads).
+    # A shop that sells for itself ("seller": "own" in farm_stores.py; Threaded Pastures, Dec 24, 2026) has its own
+    # Stripe account and its own sales-tax report, and stays out of the farm's Sales tax tab and Money page.
+    own = bool(store) and store.get("seller") == "own"
+    hosted = bool(store) and not own
     photo_dir = "stores/{}/".format(store_key) if store else "shop/"  # in the R2 bucket
     # Words that differ: where a pickup happens, and who "us" is.
     W = {"pickup_tag": "Local pickup", "at": "locally", "who": store["owner"], "pickup": "Arrange local pickup",
@@ -201,8 +207,9 @@ def create_app(store=None, farm=None):
                           aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
                           aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"])
 
-    stripe_key = os.environ.get("FARM_STRIPE_SECRET_KEY", "").strip()
-    webhook_secret = os.environ.get("FARM_STRIPE_WEBHOOK_SECRET", "").strip()
+    stripe_env = store_key.upper() if own else "FARM"  # e.g. THREADEDPASTURES_STRIPE_SECRET_KEY: never the farm's account
+    stripe_key = os.environ.get(stripe_env + "_STRIPE_SECRET_KEY", "").strip()
+    webhook_secret = os.environ.get(stripe_env + "_STRIPE_WEBHOOK_SECRET", "").strip()
     stripe = None
     if stripe_key:
         import stripe as stripe_lib  # only needed once real payments are on
@@ -277,8 +284,11 @@ def create_app(store=None, farm=None):
                 s[r["key"]] = json.loads(r["value"])
             except ValueError:
                 s[r["key"]] = r["value"]
-        if store:
+        if hosted:
             s["tax_rate"] = farm_tax_rate()  # the farm is the seller, so it's always the farm's rate
+        elif own:
+            if s.get("tax_rate") in (None, ""):  # same place, same rate as the farm, until they set their own
+                s["tax_rate"] = farm_tax_rate()
         elif s.get("tax_rate") in (None, ""):
             pd = playdate_settings()
             s["tax_rate"] = float(pd.get("tax_rate", 6.475))
@@ -835,13 +845,13 @@ def create_app(store=None, farm=None):
                                  method_label=method_label, W=W, STORE=store, SITE=store["name"] if store else "Gooseberry Bridge Farm",
                                  ACCENT=store["colors"]["main"] if store else "#2F5D3A",
                                  ACCENT_TINT=store["colors"]["tint"] if store else "#E8F0DD",
-                                 farm_staff=farm_staff, LOWER_48=LOWER_48,
+                                 farm_staff=farm_staff, LOWER_48=LOWER_48, HOSTED=hosted, OWN=own, SHELF=bool(store and store.get("shelf")),
                                  # A friend's customers see a plain page; the friend sees the build number in the admin.
                                  build_footer=(lambda: farm_build.footer() if "/admin" in request.path else "") if store else farm_build.footer)
 
     @app.before_request
     def not_in_a_friends_shop():
-        if store and request.endpoint in STORE_OFF:
+        if store and request.endpoint in (STORE_OFF - OWN_ON if own else STORE_OFF):
             abort(404)
 
     def ship_notice():
@@ -865,6 +875,8 @@ def create_app(store=None, farm=None):
         public = request.endpoint in {"home", "page", "product", "cart_view", "cart_add", "cart_update", "checkout"}
         if public and settings()["shop_hidden"] and not is_admin():
             s = settings()
+            if store and store.get("soon_page"):  # a shop that's still being set up: its name and look, and where to sign in
+                return render_template("store/soon.html", body=s["shop_hidden_message"]), 200
             return render_template("message.html", title="The shop is closed", body=s["shop_hidden_message"]), 200
 
     # ------------------------------------------------------------ customer pages
@@ -1423,7 +1435,7 @@ def create_app(store=None, farm=None):
         for friend in app.extensions["farm_shop"]["stores"]:  # one Stripe account, one webhook: pass on a friend's messages
             if tag == friend.extensions["farm_shop"]["tag"]:
                 return friend.extensions["farm_shop"]["stripe_event"](event)
-        if tag.startswith("store:"):
+        if tag.startswith("store:") and tag != app_tag:  # (a shop that sells for itself gets its own messages at its own address)
             return {"received": True, "note": "not a shop on this server"}
         return stripe_event(event)
 
@@ -1829,7 +1841,9 @@ def create_app(store=None, farm=None):
         pd = playdate_settings()
         paid = rows("SELECT * FROM shop_orders WHERE status='paid' AND test=0 ORDER BY id DESC")
         if store:
-            return render_template("store/home.html", recent=paid[:8], orders_count=len(paid), visits=visit_stats(), owed=money_owed()["owed"],
+            return render_template("store/home.html", recent=paid[:8], orders_count=len(paid), visits=visit_stats(),
+                                   owed=money_owed()["owed"] if hosted else None, stripe_mode=stripe_mode,
+                                   shelf_count=row("SELECT COUNT(*) AS n FROM shelf_materials WHERE archived=0")["n"] if store.get("shelf") else None,
                                    products_shown=row("SELECT COUNT(*) AS n FROM shop_products WHERE archived=0 AND hidden=0")["n"],
                                    to_ship=row("""SELECT COUNT(DISTINCT o.id) AS n FROM shop_orders o JOIN shop_order_lines l ON l.order_id=o.id
                                                   WHERE o.status='paid' AND o.test=0 AND o.fulfilled_at IS NULL AND l.fulfillment IN ('ship','pickup')""")["n"])
@@ -1849,7 +1863,10 @@ def create_app(store=None, farm=None):
         f = request.form
         which = f.get("which")
         hide = f.get("hidden") == "1"
-        if which == "shop":
+        if which == "shop" and own and not hide and stripe_mode == "off":
+            # Without her own Stripe keys the checkout is only the practice card, which anyone could "pay" with.
+            flash("The shop can't open to customers yet: card payments aren't set up for it. It stays hidden for now.")
+        elif which == "shop":
             save_setting("shop_hidden", hide)
             if f.get("message", "").strip():
                 save_setting("shop_hidden_message", f["message"].strip())
@@ -2192,7 +2209,7 @@ def create_app(store=None, farm=None):
         if o["status"] != "paid" and settle_with_stripe(o):
             o = order_by_code(code)
         dash = ""
-        if (o.get("stripe_payment") or "").startswith("pi_") and (not store or farm_staff()):  # the farm's Stripe is the farm's
+        if (o.get("stripe_payment") or "").startswith("pi_") and (not hosted or farm_staff()):  # the farm's Stripe is the farm's
             dash = "https://dashboard.stripe.com/{}payments/{}".format("test/" if stripe_mode == "test" else "", o["stripe_payment"])
         return render_template("admin/order.html", o=o, stripe_link=dash, labels=order_labels(o), label_problem=label_ready(o),
                                label_mode=farm_shippo.mode())
@@ -2236,7 +2253,7 @@ def create_app(store=None, farm=None):
     def admin_order_refunded(code):
         """Mark a refund made in Stripe (or in cash), so the sales-tax report leaves it out (Nov 29, 2026)."""
         o = order_by_code(code)
-        if store and not farm_staff():  # the farm's Stripe account, so the farm makes the refund and marks it
+        if hosted and not farm_staff():  # the farm's Stripe account, so the farm makes the refund and marks it
             abort(403)
         if request.form.get("undo") == "1":
             db().execute("UPDATE shop_orders SET refunded_amount=NULL, refunded_at='' WHERE id=?", (o["id"],))
@@ -2367,12 +2384,12 @@ def create_app(store=None, farm=None):
         for r in rs:
             w.writerow([r["paid"], r["code"], r["name"], r["state"], "{:.2f}".format(r["gross"]), "{:.2f}".format(r["shipping"]),
                         "{:.2f}".format(r["out_of_state"]), "{:.2f}".format(r["not_taxable"]), "{:.2f}".format(r["taxable"]),
-                        "{:.2f}".format(r["tax"]), "{:.2f}".format(r["refunded"]) if r["refunded"] else "", r["shop"] or "Farm shop"])
+                        "{:.2f}".format(r["tax"]), "{:.2f}".format(r["refunded"]) if r["refunded"] else "", r["shop"] or (store["name"] if store else "Farm shop")])
         t = tax_totals(rs)
         w.writerow(["Total", "", "", "", "{:.2f}".format(t["gross"]), "{:.2f}".format(t["shipping"]), "{:.2f}".format(t["out_of_state"]),
                     "{:.2f}".format(t["not_taxable"]), "{:.2f}".format(t["taxable"]), "{:.2f}".format(t["tax"]),
                     "{:.2f}".format(t["refunded"]) if t["refunded"] else "", ""])
-        name = "farm shop sales tax {}.csv".format(request.args.get("period"))
+        name = "{} sales tax {}.csv".format(re.sub(r"[^A-Za-z0-9 ]", "", store["name"]) if store else "farm shop", request.args.get("period"))
         return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="{}"'.format(name)})
 
     # ---- shipping labels (Shippo)
@@ -2758,7 +2775,9 @@ def create_app(store=None, farm=None):
             flash("Shop settings saved.")
             return redirect(url_for("admin_settings"))
         if store:
-            return render_template("store/settings.html", profiles=ship_profiles(), farm_email=farm_email())
+            return render_template("store/settings.html", profiles=ship_profiles(), farm_email=farm_email(), stripe_mode=stripe_mode,
+                                   stripe_webhook_set=bool(webhook_secret), stripe_env=stripe_env,
+                                   webhook_url="https://{}/stripe/webhook".format(store["hosts"][0]))
         upcoming = [x for x in market_days() if x["date"] >= now().date()]
         for x in upcoming:
             x["orders"] = row("""SELECT COUNT(DISTINCT o.id) AS n FROM shop_orders o JOIN shop_order_lines l ON l.order_id = o.id
@@ -2990,7 +3009,7 @@ def create_app(store=None, farm=None):
         out["owed"] = round(out["earned"] - out["paid"], 2)
         return out
 
-    if store:
+    if hosted:
         @app.get("/admin/money")
         @admin_required
         def admin_money():
@@ -3035,9 +3054,14 @@ def create_app(store=None, farm=None):
     # What the farm's shop and its friends' shops need from each other.
     app.extensions["farm_shop"] = {"key": store_key, "name": store["name"] if store else "", "tag": app_tag, "settings": settings,
                                    "tax_rows": tax_rows, "tax_months": tax_months, "stripe_event": stripe_event_from_farm, "stores": []}
-    if store:
+    if hosted:  # only these are on the farm's Sales tax tab and get their Stripe messages through the farm's webhook
         farm.extensions["farm_shop"]["stores"].append(app)
+    if store:
         farm_mail.EXTRA[store_key] = (connect, identity)  # its waiting emails get retried too
+    if store and store.get("shelf"):  # the Shelf (materials, recipes, costing): only where it's switched on
+        from . import shelf
+        shelf.register(app, {"db": db, "rows": rows, "row": row, "now": now, "settings": settings, "save_setting": save_setting,
+                             "admin_required": admin_required, "save_photo": save_photo, "staff_name": staff_name, "connect": connect})
 
     # ------------------------------------------------------------ visitor counts (Nov 27, 2026)
     # Our own quiet counter: no outside script, no cookies. A "visitor" is one device on one farm day, kept only as a

@@ -38,6 +38,17 @@
   </details>
   <button class="btn">Save shipping</button>
 </form>
+{% if OWN %}<section class="card" id="cards">
+  <div class="row between"><h2>Card payments</h2>
+    <span class="tag {{ {'live': '', 'test': 'amber', 'off': 'grey'}[stripe_mode] }}">{{ {'live': 'Live', 'test': 'Stripe test mode', 'off': 'Not set up yet'}[stripe_mode] }}</span></div>
+  {% if stripe_mode == 'off' %}<div class="muted">Card payments go to {{ STORE.owner }}'s own Stripe account. Its keys aren't on the server yet, so the shop stays hidden from customers. While you're signed in, checkout uses a pretend card (4242 4242 4242 4242) and no money moves.</div>
+  {% elif stripe_mode == 'test' %}<div class="muted">Checkout goes to Stripe's payment page in <b>test mode</b>, on {{ STORE.owner }}'s own Stripe account: use card 4242 4242 4242 4242. No money moves.</div>
+  {% else %}<div class="muted">Checkout goes to Stripe's payment page and <b>charges real cards</b> into {{ STORE.owner }}'s own Stripe account. Refunds are done in Stripe.</div>{% endif %}
+  {% if stripe_mode != 'off' and not stripe_webhook_set %}<div class="warn" role="alert"><b>Stripe's payment messages aren't set up yet.</b> Orders still complete when the buyer comes back from Stripe's page.</div>{% endif %}
+  <details><summary style="cursor:pointer;font-weight:700">Setup details (for Jeremy)</summary>
+    <div class="muted" style="margin-top:8px">Render settings: <span class="code">{{ stripe_env }}_STRIPE_SECRET_KEY</span> and <span class="code">{{ stripe_env }}_STRIPE_WEBHOOK_SECRET</span>.<br>
+      Stripe webhook address: <span class="code" style="word-break:break-all">{{ webhook_url }}</span></div></details>
+</section>{% endif %}
 <form method="post" class="card" id="shop">
   <h2>Your shop</h2>
   <label>Shop name <input type="text" name="shop_name" value="{{ SS.shop_name }}"></label>
@@ -48,7 +59,7 @@
   <label>About local pickup (in the receipt) <textarea name="pickup_note" rows="2">{{ SS.pickup_note }}</textarea></label>
   <label>Message while the shop is hidden <textarea name="shop_hidden_message" rows="2">{{ SS.shop_hidden_message }}</textarea></label>
   <button class="btn">Save</button>
-  <div class="muted">Sales tax is added for you: {{ SS.tax_rate }}% on orders picked up or shipped in Missouri, none out of state. The farm files it.</div>
+  <div class="muted">Sales tax is added for you: {{ SS.tax_rate }}% on orders picked up or shipped in Missouri, none out of state. {{ 'The farm files it.' if HOSTED else 'It is yours to file: see the Sales tax page.' }}</div>
 </form>
 <form method="post" action="{{ url_for('admin_settings_about') }}" class="card" id="about">
   <h2>About me</h2>

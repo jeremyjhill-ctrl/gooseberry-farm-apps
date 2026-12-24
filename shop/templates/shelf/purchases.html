@@ -1,0 +1,17 @@
+{% extends "shelf/base.html" %}
+{% block title %}Purchases{% endblock %}
+{% block shelf %}
+<a href="{{ url_for('shelf_home') }}" style="font-weight:700;text-decoration:none">‹ Shelf</a>
+<h1>Purchases</h1>
+<p class="muted" style="margin:0">To add one, open the fabric or supply on the shelf and choose “Add a purchase”.</p>
+<section class="card scroll">
+<table>
+  <tr><th>Bought</th><th>What</th><th>How it came</th><th>Vendor</th><th class="num">Total paid</th><th></th></tr>
+  {% for p in purchases %}<tr>
+    <td>{{ p.bought_on }}</td><td><a href="{{ url_for('shelf_material', mid=p.material_id) }}"><b>{{ p.name }}</b></a></td>
+    <td>{{ p.detail }}</td><td>{{ p.vendor }}</td><td class="num">{{ usd(p.total) }}</td>
+    <td>{% if p.undone_at %}<span class="tag grey">Taken back</span>{% elif p.receipt %}<a href="{{ url_for('photo', name=p.receipt) }}" target="_blank" rel="noopener">Receipt</a>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="6" class="muted">No purchases yet.</td></tr>{% endfor %}
+</table>
+</section>
+{% endblock %}

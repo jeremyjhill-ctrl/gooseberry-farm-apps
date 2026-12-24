@@ -25,6 +25,6 @@
       {% block small %}{% endblock %}
     </td></tr>
   </table>
-  <div style="font-size:12px;color:#4F5A51;padding:14px 10px">{{ shop_name ~ ' · Payments by Gooseberry Bridge Farm (the name on your card statement)' if STORE else 'Gooseberry Bridge Farm · Rogersville, Missouri' }} · <a href="{{ shop_url }}" style="color:#4F5A51">{{ shop_host }}</a></div>
+  <div style="font-size:12px;color:#4F5A51;padding:14px 10px">{{ (shop_name ~ ' · Payments by Gooseberry Bridge Farm (the name on your card statement)' if HOSTED else shop_name) if STORE else 'Gooseberry Bridge Farm · Rogersville, Missouri' }} · <a href="{{ shop_url }}" style="color:#4F5A51">{{ shop_host }}</a></div>
 </td></tr></table>
 </body></html>

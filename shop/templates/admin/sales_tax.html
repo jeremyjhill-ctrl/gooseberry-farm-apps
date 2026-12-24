@@ -12,7 +12,7 @@
 </form>
 <section class="card">
   <h2>{{ label }}</h2>
-  <div class="muted">Farm shop{{ ' (and friends\' shops)' if by_shop }} orders paid in this period (test orders left out). Square's in-person sales aren't included: add Square's report for your full return.</div>
+  <div class="muted">{% if STORE %}{{ STORE.name }} orders paid on this site in this period (test orders left out). Etsy and in-person sales aren't included: add those for your full return.{% else %}Farm shop{{ ' (and friends\' shops)' if by_shop }} orders paid in this period (test orders left out). Square's in-person sales aren't included: add Square's report for your full return.{% endif %}</div>
   <div class="scroll"><table>
     <tr><td>Gross sales <span class="muted">(items + shipping, before tax)</span></td><td class="num"><b>{{ money(t.gross) }}</b></td></tr>
     <tr><td>Less shipping charges <span class="muted">(not taxed)</span></td><td class="num">− {{ money(t.shipping) }}</td></tr>

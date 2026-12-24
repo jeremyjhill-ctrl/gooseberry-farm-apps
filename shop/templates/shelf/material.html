@@ -1,0 +1,109 @@
+{% extends "shelf/base.html" %}
+{% from "shelf/_bits.html" import swatch, cost_tag, cost_pills %}
+{% block title %}{{ m.name }}{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block shelf %}
+<a href="{{ url_for('shelf_home') }}" style="font-weight:700;text-decoration:none">‹ Shelf</a>
+<div class="row" style="flex-wrap:nowrap;align-items:flex-start">{{ swatch(m) }}
+  <div><h1>{{ m.name }}</h1><div class="muted">{{ [KIND_NAMES[m.kind], m.color, m.collection, m.vendor, m.spot]|select|join(' · ') }}</div></div></div>
+{% for e in errors %}<div class="flash" style="border-color:var(--red)">{{ e }}</div>{% endfor %}
+<section class="card">
+  <div class="row between"><h2>On the shelf</h2>{% if m.low %}<span class="tag red">Low: at or under {{ yards(m.low_at) ~ ' yd' if m.unit == 'yd' else m.low_at }}</span>{% endif %}</div>
+  {% for form, s in stock.items() if s.qty or form == m.unit %}
+  {% set each, state = unit_cost(s) %}
+  <div style="display:flex;flex-direction:column;gap:4px;{{ 'border-top:1px solid #EEEFE8;padding-top:10px' if not loop.first }}">
+    <div class="row between"><b style="font-size:20px">{{ qty_text(form, s.qty) }}</b>
+      <span>{% if s.qty %}{{ cost_tag(s.cost) }}{% endif %}{% if state != 'unknown' and s.qty %} <b>{{ usd(s.value) }}</b>{% endif %}</span></div>
+    {% if form == 'yd' and pieces|length > 1 %}<div class="muted">In {{ pieces|length }} pieces: {% for p in pieces %}{{ yards(p.len) }} yd{{ ', ' if not loop.last }}{% endfor %}. Longest single piece: <b>{{ yards(m.longest) }} yd</b>.</div>{% endif %}
+    <div class="muted">{% if each is not none %}{{ usd(half_up(each * (SHELF_UNIT if form == 'yd' else 1))) }} {{ per_unit(form) }} on average{{ ' (estimated)' if state == 'estimated' }}{{ ', from the last time it was here' if not s.qty }}.{% elif s.qty %}Nobody's said what this cost yet, so kits that use it can't show what you keep.{% else %}None right now.{% endif %}</div>
+    {% if s.qty %}<details><summary class="linkbtn" style="display:inline;list-style:none">{{ 'Say what it cost' if state == 'unknown' else 'Change what it cost' }}</summary>
+      <form method="post" action="{{ url_for('shelf_set_cost', mid=m.id) }}" data-shows style="display:flex;flex-direction:column;gap:10px;margin-top:10px">
+        <input type="hidden" name="form" value="{{ form }}">
+        {{ cost_pills(s.cost, known='Known', guess='Estimated', dunno='Unknown') }}
+        <div class="row" style="align-items:end" data-show-for="cost:known estimated"><label style="flex:0 1 200px">Cost {{ per_unit(form) }} <input type="text" name="cost_each" inputmode="decimal" placeholder="6.50"></label></div>
+        <button class="btn ghost" style="align-self:flex-start">Save the cost</button>
+        <div class="muted">This sets the cost for all {{ qty_text(form, s.qty) }} here now. New purchases keep the average up to date by themselves.</div>
+      </form></details>{% endif %}
+  </div>
+  {% endfor %}
+  {% if used_in %}<div class="muted">Used in: {% for p in used_in %}<a href="{{ url_for('shelf_kit', pid=p.id) }}">{{ p.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+</section>
+
+<form method="post" action="{{ url_for('shelf_buy', mid=m.id) }}" class="card" id="buy" data-shows autocomplete="off">
+  <h2>Add a purchase</h2>
+  <div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">How did it come?</b>
+    <div class="pills">
+      {% if m.unit == 'yd' %}
+      <label><input type="radio" name="how" value="yards" checked> Yards</label>
+      <label><input type="radio" name="how" value="bolt"> A bolt</label>
+      <label><input type="radio" name="how" value="fq"> Fat quarters</label>
+      <label><input type="radio" name="how" value="bundle"> A bundle</label>
+      {% else %}
+      <label><input type="radio" name="how" value="pieces" checked> Pieces</label>
+      <label><input type="radio" name="how" value="bundle"> A pack</label>
+      {% endif %}
+    </div></div>
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+    <label data-show-for="how:yards" style="grid-column:1 / -1">How many yards <input type="text" name="amount" inputmode="decimal" placeholder="3 1/2"></label>
+    <label data-show-for="how:bolt">How many bolts <input type="text" name="count" inputmode="numeric" value="1"></label>
+    <label data-show-for="how:bolt">Yards on each bolt <input type="text" name="amount" inputmode="decimal" placeholder="15"></label>
+    <label data-show-for="how:fq" style="grid-column:1 / -1">How many fat quarters <input type="text" name="amount" inputmode="numeric" placeholder="6"></label>
+    <label data-show-for="how:pieces" style="grid-column:1 / -1">How many <input type="text" name="amount" inputmode="numeric" placeholder="10"></label>
+    <label data-show-for="how:bundle">How many {{ 'bundles' if m.unit == 'yd' else 'packs' }} <input type="text" name="count" inputmode="numeric" value="1"></label>
+    <label data-show-for="how:bundle">{{ 'Fat quarters of this fabric in each' if m.unit == 'yd' else 'How many in each pack' }} <input type="text" name="amount" inputmode="numeric" placeholder="{{ '1' if m.unit == 'yd' else '12' }}"></label>
+    <label>Total paid, with shipping <input type="text" name="total" inputmode="decimal" placeholder="48.00" required></label>
+    <label>Bought on <input type="date" name="bought_on" value="{{ today }}" required></label>
+    <label style="grid-column:1 / -1">Vendor <input type="text" name="vendor" value="{{ m.vendor }}" maxlength="80"></label>
+  </div>
+  <label class="camera" style="min-height:64px"><input type="file" accept="image/*" capture="environment" data-shelf-photo="receipt_data">
+    <span>Photo of the receipt (optional)</span><span class="again" hidden>Retake</span></label>
+  <input type="hidden" name="receipt_data" value="">
+  <button class="btn big">Add it to the shelf</button>
+  <div class="muted">The count goes up and the average cost {{ per_unit(m.unit) if m.unit == 'yd' else 'each' }} updates by itself.</div>
+</form>
+
+{% if m.unit == 'yd' %}
+<form method="post" action="{{ url_for('shelf_cut_fq', mid=m.id) }}" class="card" id="cut">
+  <h2>Cut fat quarters</h2>
+  <div class="muted">Cutting fat quarters from the yardage? Each one takes ¼ yard. The yards, and what they cost, move over to the fat-quarter count.</div>
+  <div class="row" style="align-items:end"><label style="flex:0 1 200px">How many fat quarters <input type="text" name="count" inputmode="numeric" placeholder="4" required></label>
+    <button class="btn ghost">Cut them</button></div>
+</form>
+{% endif %}
+
+{% if purchases %}
+<section class="card"><h2>Purchases</h2>
+  {% for p in purchases %}<div class="row between" style="border-top:1px solid #EEEFE8;padding-top:8px">
+    <span><b>{{ p.detail }}</b> for {{ usd(p.total) }}<div class="muted">{{ p.bought_on }}{{ ' · ' ~ p.vendor if p.vendor }}{% if p.receipt %} · <a href="{{ url_for('photo', name=p.receipt) }}" target="_blank" rel="noopener">receipt</a>{% endif %}</div></span>
+    {% if p.undone_at %}<span class="tag grey">Taken back</span>
+    {% else %}<form method="post" action="{{ url_for('shelf_buy_undo', pid=p.id) }}"><button class="linkbtn">Undo</button></form>{% endif %}
+  </div>{% endfor %}
+</section>
+{% endif %}
+
+<form method="post" class="card" id="details" autocomplete="off">
+  <h2>Details</h2>
+  <label>Name <input type="text" name="name" value="{{ m.name }}" required maxlength="120"></label>
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+    <label>Type <select name="kind">{% for k, label in SHELF_KINDS %}<option value="{{ k }}" {{ 'selected' if k == m.kind }}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Color <input type="text" name="color" value="{{ m.color }}" maxlength="80"></label>
+    <label>Collection <input type="text" name="collection" value="{{ m.collection }}" maxlength="80"></label>
+    <label>Vendor <input type="text" name="vendor" value="{{ m.vendor }}" maxlength="80"></label>
+    <label>Shelf spot <input type="text" name="spot" value="{{ m.spot }}" maxlength="80"></label>
+    <label>Tell me when it's down to <input type="text" name="low_at" value="{{ (yards(m.low_at) if m.unit == 'yd' else m.low_at) if m.low_at is not none else '' }}" inputmode="decimal" placeholder="no mark"></label>
+  </div>
+  <label class="camera" style="min-height:{{ '180px' if m.photo else '90px' }}">{% if m.photo %}<img src="{{ url_for('photo', name=m.photo) }}" alt="">{% endif %}
+    <input type="file" accept="image/*" capture="environment" data-shelf-photo="photo_data" data-shelf-thumb="thumb_data">
+    <span {{ 'hidden' if m.photo }}>Take a photo</span><span class="again" {{ 'hidden' if not m.photo }}>Retake</span></label>
+  <input type="hidden" name="photo_data" value=""><input type="hidden" name="thumb_data" value="">
+  <button class="btn">Save details</button>
+</form>
+
+<section class="card"><h2>History</h2>
+  {% for v in moves %}<div class="row between" style="border-top:1px solid #EEEFE8;padding-top:8px">
+    <span>{{ v.note or v.kind }}<div class="muted">{{ v.at[:10] }}{{ ' · ' ~ v.by_whom if v.by_whom }}</div></span>
+    <span class="num">{% if v.qty %}<b>{{ '+' if v.qty > 0 }}{{ qty_text(v.form, v.qty) if v.qty > 0 else '−' ~ qty_text(v.form, -v.qty) }}</b>{% endif %}</span>
+  </div>{% else %}<p class="muted" style="margin:0">Nothing yet.</p>{% endfor %}
+</section>
+<form method="post" action="{{ url_for('shelf_material_remove', mid=m.id) }}" style="text-align:center"><button class="linkbtn" style="color:var(--red)">Take this off the shelf list</button></form>
+{% endblock %}

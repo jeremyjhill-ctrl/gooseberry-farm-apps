@@ -1,0 +1,629 @@
+"""Threaded Pastures check (Kelly's quilt shop): a shop that sells for itself, and its Shelf: materials, opening stock,
+purchases, cutting fat quarters, recipes, costing and pricing. Also that none of it shows up in the farm's shop or in
+Charlotte's Threads.
+
+    python tests/shelf_test.py                    # SQLite, like the Mac
+    DATABASE_URL=... python tests/shelf_test.py   # Postgres, like the live server
+"""
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import sqlite3
+import sys
+import tempfile
+import time
+import types
+from fractions import Fraction
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+work = tempfile.mkdtemp(prefix="shelf-test-")
+os.environ.update(PLAYDATE_DB=os.path.join(work, "playdates.db"), FARM_DATA_DIR=work, FARM_TEST_MODE="1", MAIL_PROVIDER="memory",
+                  PLAYDATE_MAIL_FROM="Gooseberry Bridge Farm <hello@gooseberrybridge.com>", ADMIN_PASSWORD="playdate",
+                  FARM_STRIPE_SECRET_KEY="sk_live_the_farms", FARM_STRIPE_WEBHOOK_SECRET="whsec_the_farms", BAKERY_PASSWORD="bakery")
+for k in ("R2_BUCKET", "BAKERY_HOSTS", "FARM_URL", "THREADEDPASTURES_STRIPE_SECRET_KEY", "THREADEDPASTURES_STRIPE_WEBHOOK_SECRET"):
+    os.environ.pop(k, None)
+if os.environ.get("DATABASE_URL"):
+    os.environ["FARM_DB_NAME"] = "sh_" + os.path.basename(work).replace("-", "_").lower()[-14:]
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "playdates"))
+
+
+# ---------------------------------------------------------------- a stand-in for Stripe (like tests/store_test.py)
+class Obj:
+    def __init__(self, d):
+        self._d = d
+
+    def __getitem__(self, k):
+        v = self._d[k]
+        return Obj(v) if isinstance(v, dict) else v
+
+    def get(self, *a):
+        raise AttributeError("a Stripe object is not a dict")
+
+    def to_dict(self):
+        return json.loads(json.dumps(self._d))
+
+
+SESSIONS, CREATED = {}, []
+
+
+def s_create(**kw):
+    CREATED.append(kw)
+    sid = "cs_test_{}".format(len(CREATED))
+    SESSIONS[sid] = {"id": sid, "status": "open", "payment_status": "unpaid", "url": "https://checkout.stripe.test/" + sid,
+                     "amount_total": sum(x["quantity"] * x["price_data"]["unit_amount"] for x in kw["line_items"]),
+                     "payment_intent": None, "metadata": kw["metadata"], "client_reference_id": kw["client_reference_id"]}
+    return Obj(SESSIONS[sid])
+
+
+def construct_event(payload, header, secret):
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    want = hmac.new(secret.encode(), "{}.{}".format(parts["t"], payload.decode()).encode(), hashlib.sha256).hexdigest()
+    if want != parts["v1"]:
+        raise RuntimeError("bad signature")
+    return Obj(json.loads(payload))
+
+
+fake = types.ModuleType("stripe")
+fake.checkout = types.SimpleNamespace(Session=types.SimpleNamespace(create=s_create, retrieve=lambda sid, **k: Obj(SESSIONS[sid]),
+                                                                    expire=lambda sid, **k: Obj(SESSIONS[sid])))
+fake.PaymentIntent = types.SimpleNamespace(retrieve=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("not settled")))
+fake.Webhook = types.SimpleNamespace(construct_event=construct_event)
+sys.modules["stripe"] = fake
+
+import dbcompat  # noqa: E402
+import farm_stores  # noqa: E402
+import wsgi  # noqa: E402
+import shop as shop_mod  # noqa: E402
+from shop import shelf  # noqa: E402
+from werkzeug.test import Client  # noqa: E402
+
+KEY, HOST = "threadedpastures", "threadedpastures.com"
+EMILY, EMILY_HOST = "charlottesthreads", "charlottesthreads.gooseberrybridge.com"
+FARM = "shop.gooseberrybridge.com"
+U = shelf.UNIT
+results, failures = [], []
+
+
+def check(name, ok, detail=""):
+    results.append(name)
+    if not ok:
+        failures.append("{}: {}".format(name, str(detail)[:700]))
+
+
+class Person:
+    def __init__(self, host, app=None):
+        self.c, self.host = Client(app or wsgi.application), host
+
+    def get(self, path):
+        return self.c.get(path, base_url="https://" + self.host)
+
+    def post(self, path, data=None, **kw):
+        return self.c.post(path, data=data or {}, base_url="https://" + self.host, **kw)
+
+
+def body(r):
+    return r.get_data(as_text=True)
+
+
+def loc(r):
+    return r.headers.get("Location", "")
+
+
+def text(r):
+    """The page as a reader sees it: tags out, spaces squeezed."""
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body(r))).replace("&#39;", "'").replace("&amp;", "&")
+
+
+def con_for(store=KEY):
+    path = os.path.join(work, store + ".db") if store else os.environ["PLAYDATE_DB"]
+    con = dbcompat.connect(path, store=store, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def q(sql, *args, **kw):
+    con = con_for(kw.get("store", KEY))
+    out = [dict(r) for r in con.execute(sql, args)]
+    con.close()
+    return out
+
+
+def run(sql, *args, **kw):
+    con = con_for(kw.get("store", KEY))
+    con.execute(sql, args)
+    con.close()
+
+
+def has_table(name, store):
+    try:
+        q("SELECT 1 FROM {} LIMIT 1".format(name), store=store)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def stock(mid, form="yd"):
+    r = q("SELECT * FROM shelf_stock WHERE material_id=? AND form=?", mid, form)
+    return r[0] if r else {"qty": 0, "value": 0, "cost": "unknown"}
+
+
+def mid_of(name):
+    return q("SELECT id FROM shelf_materials WHERE name=? ORDER BY id DESC", name)[0]["id"]
+
+
+# ---------------------------------------------------------------- exact numbers
+Y = shelf.parse_yards
+check("yards: decimals", Y("3.25") == 32500 and Y("0.625") == 6250 and Y(".5") == 5000 and Y("13.75") == 137500)
+check("yards: quilters' fractions", Y("3 1/4") == 32500 and Y("3-1/4") == 32500 and Y("5/8") == 6250 and Y("3¼") == 32500 and Y("1/2 yd") == 5000 and Y("2 yards") == 20000)
+check("yards: not a length", all(Y(x) is None for x in ("", "abc", "-2", "1/0", "3 1/4 5", "1e3")), [Y(x) for x in ("", "abc", "-2", "1/0", "3 1/4 5", "1e3")])
+check("yards read back the way quilters write them", [shelf.yards(n) for n in (32500, 6250, 137500, 20000, 0, 4167, 68750)] == ["3¼", "⅝", "13¾", "2", "0", "0.4167", "6⅞"],
+      [shelf.yards(n) for n in (32500, 6250, 137500, 20000, 0, 4167, 68750)])
+M = shelf.parse_money
+check("money is whole cents", M("$6.50") == 650 and M("6.5") == 650 and M("1,200") == 120000 and M("0") == 0 and M("") is None and M("six") is None and M("-1") is None)
+check("money never goes through a float", M("0.1") + M("0.2") == 30 and M("1.005") == 101 and M("2.675") == 268)
+check("halves round up", shelf.half_up(Fraction(47687, 10)) == 4769 and shelf.half_up(Fraction(5, 2)) == 3 and shelf.half_up(Fraction(9025, 10)) == 903)
+check("dollars print exactly", shelf.usd(4769) == "$47.69" and shelf.usd(5) == "$0.05" and shelf.usd(123456) == "$1,234.56" and shelf.usd(-310) == "−$3.10")
+check("a strip is counted across the width, rounded up", shelf.line_need({"cut": "strip", "qty": 6, "width": 250, "source": "yd"}, 0) == ("yd", 4167, False))
+check("a fat quarter is a quarter yard, a fat eighth an eighth", shelf.line_need({"cut": "fq", "qty": 12, "source": "yd"}, 0)[1] == 30000
+      and shelf.line_need({"cut": "f8", "qty": 3, "source": "yd"}, 0)[1] == 3750)
+check("waste adds to fabric cuts", shelf.line_need({"cut": "yd", "qty": 32500, "source": "yd"}, 1000)[1] == 35750)
+check("precut fat quarters come from their own count", shelf.line_need({"cut": "fq", "qty": 4, "source": "fq"}, 1000) == ("fq", 4, False))
+
+# ---------------------------------------------------------------- people
+jer = Person(FARM)
+jer.post("/admin/login", {"password": "playdate"})
+jer.post("/account/logins", {"action": "add", "name": "Jeremy", "email": "jeremy@example.com", "password": "owner-password-1", "can_bakery": "1"})
+check("Logins lists Threaded Pastures", "Threaded Pastures" in body(jer.get("/account/logins")))
+jer.post("/account/logins", {"action": "add", "name": "Kelly", "email": "kelly@example.com", "password": "temporary-pw-1", "can_" + KEY: "1"})
+jer.post("/account/logins", {"action": "add", "name": "Amanda", "email": "amanda@example.com", "password": "temporary-pw-2", "can_" + KEY: "1"})
+jer.post("/account/logins", {"action": "add", "name": "Emily", "email": "emily@example.com", "password": "temporary-pw-3", "can_" + EMILY: "1"})
+kelly_row = q("SELECT * FROM farm_users WHERE email='kelly@example.com'", store="")[0]
+check("Kelly has only her own box", kelly_row["can_" + KEY] == 1 and not any(kelly_row["can_" + k] for k in ("playdates", "shop", "bakery", "logins", EMILY)))
+
+
+def sign_in(host, email, temp, own, app=None):
+    p = Person(host, app)
+    p.post("/account/login", {"email": email, "password": temp, "next": "/admin"})
+    p.post("/account/password", {"password": own, "password2": own, "first": "1", "next": "/admin"})
+    return p
+
+
+# ---------------------------------------------------------------- her address, hidden to start
+guest = Person(HOST)
+r = guest.get("/")
+check("her address shows her name and 'Opening soon'", r.status_code == 200 and "Opening soon" in body(r) and "threadedpastures-logo.png" in body(r), text(r)[:300])
+check("...with a way for her to sign in, and no shop yet", "Kelly, sign in to your shop" in text(r) and "Cart" not in text(r))
+check("it's also at /threadedpastures/ on the farm's address", "Opening soon" in body(Person(FARM).get("/" + KEY + "/")))
+check("and at the demo address", "Opening soon" in body(Person("demo.threadedpastures.com").get("/")))
+check("her logo and icon load", guest.get("/static/stores/threadedpastures-logo.png").status_code == 200 and guest.get("/static/stores/threadedpastures.svg").status_code == 200
+      and guest.get("/static/stores/threadedpastures-email.png").status_code == 200)
+check("nothing says the farm takes her payments", "Gooseberry" not in text(r), text(r)[:400])
+check("the farm's pages aren't on her address", guest.get("/book").status_code == 404 and guest.get("/shop/").status_code == 404)
+check("Charlotte's Threads still shows its own plain closed page", "isn't open just yet" in text(Person(EMILY_HOST).get("/")) and "Opening soon" not in body(Person(EMILY_HOST).get("/")))
+check("her Shelf asks for a login", "/admin/login" in loc(guest.get("/admin/shelf")) and "/admin/login" in loc(guest.get("/admin/kits")))
+
+kelly = sign_in(HOST, "kelly@example.com", "temporary-pw-1", "kellys-own-words")
+amanda = sign_in(HOST, "amanda@example.com", "temporary-pw-2", "amandas-own-words")
+emily = sign_in(EMILY_HOST, "emily@example.com", "temporary-pw-3", "emilys-own-words")
+jer = Person(FARM)
+jer.post("/account/login", {"email": "jeremy@example.com", "password": "owner-password-1"})
+home = text(kelly.get("/admin"))
+check("Kelly's admin opens, with the Shelf and Kits", kelly.get("/admin").status_code == 200 and "Shelf" in home and "Kits & pricing" in home, home[:300])
+check("...a Sales tax page of her own, and no Money page", "Sales tax" in home and "Money" not in home and "owes" not in home, home[:400])
+check("Amanda gets in too", amanda.get("/admin/shelf").status_code == 200)
+for path in ("/admin", "/admin/products", "/admin/orders", "/admin/settings", "/admin/emails", "/admin/reports/sales-tax", "/admin/shelf", "/admin/shelf/add",
+             "/admin/shelf/purchases", "/admin/shelf/import", "/admin/shelf/template.csv", "/admin/kits", "/admin/kits/settings", "/admin/shelf/find?q=a"):
+    check("her page opens: " + path, kelly.get(path).status_code == 200, kelly.get(path).status_code)
+for path in ("/admin/money", "/admin/passes", "/admin/scan", "/admin/credits"):
+    check("not in her shop: " + path, kelly.get(path).status_code == 404, kelly.get(path).status_code)
+check("she can't record a payout either", kelly.post("/admin/money/paid", {"amount": "5", "paid_on": "2026-12-24"}).status_code == 404)
+kf = Person(FARM)
+kf.post("/account/login", {"email": "kelly@example.com", "password": "kellys-own-words"})
+for path in ("/shop/admin", "/shop/admin/reports/sales-tax", "/admin", "/" + EMILY + "/admin", "/" + EMILY + "/admin/money"):
+    r = kf.get(path)
+    check("Kelly can't open " + path, r.status_code in (302, 303) and "login" in loc(r), (r.status_code, loc(r)))
+check("Emily can't open Kelly's shop", "login" in loc(Person(FARM).get("/" + KEY + "/admin/shelf")) and emily.get("/admin").status_code == 200)
+ef = Person(FARM)
+ef.post("/account/login", {"email": "emily@example.com", "password": "emilys-own-words"})
+check("...not even signed in at the farm's address", ef.get("/" + KEY + "/admin/shelf").status_code in (302, 303) and ef.get("/" + KEY + "/admin/kits").status_code in (302, 303))
+
+# ---------------------------------------------------------------- the Shelf is hers alone
+check("Charlotte's Threads has no Shelf", emily.get("/admin/shelf").status_code == 404 and emily.get("/admin/kits").status_code == 404 and "Shelf" not in text(emily.get("/admin")))
+check("the farm shop has no Shelf", jer.get("/shop/admin/shelf").status_code == 404 and jer.get("/shop/admin/kits").status_code == 404 and "Shelf" not in text(jer.get("/shop/admin")))
+check("the Shelf's tables are only in her database", has_table("shelf_materials", KEY) and not has_table("shelf_materials", "") and not has_table("shelf_materials", EMILY))
+check("Emily still has her Money page, Kelly's switch didn't touch it", emily.get("/admin/money").status_code == 200 and "Money" in text(emily.get("/admin")))
+check("Emily's shop still says the farm takes payments", "Payments are handled by Gooseberry Bridge Farm" in text(emily.get("/")))
+
+# ---------------------------------------------------------------- opening stock: the phone screen
+page = body(kelly.get("/admin/shelf/add"))
+check("the phone screen asks for a photo, name, yards and cost", all(w in page for w in ("Take a photo", 'name="name"', 'name="qty"', "What did it cost?", "Save and add the next one")))
+check("an empty shelf offers a first fabric and practice fabrics", "Nothing on the shelf yet" in text(kelly.get("/admin/shelf")) and "practice fabrics" in text(kelly.get("/admin/shelf")))
+r = kelly.post("/admin/shelf/add", {"name": "Blue floral", "kind": "fabric", "qty": "3 1/2", "cost": "known", "cost_each": "6.50", "color": "Blue",
+                                    "collection": "Meadow Lane", "vendor": "Quilt Barn", "spot": "Shelf B2"})
+blue = mid_of("Blue floral")
+check("a fabric is saved and the screen is ready for the next", loc(r).endswith("/admin/shelf/add") and "Saved: Blue floral · 3½ yd" in text(kelly.get("/admin/shelf/add")))
+check("3 1/2 yards at $6.50 is 35,000 units worth $22.75", stock(blue)["qty"] == 35000 and stock(blue)["value"] == 2275 and stock(blue)["cost"] == "known", stock(blue))
+check("it's one piece", [p["len"] for p in q("SELECT len FROM shelf_pieces WHERE material_id=?", blue)] == [35000])
+page = body(kelly.get("/admin/shelf/add"))
+check("collection, vendor and shelf spot stay filled in for the next one", 'value="Meadow Lane"' in page and 'value="Quilt Barn"' in page and 'value="Shelf B2"' in page and 'value="Blue"' not in page)
+check("it counts what's been added today", "1 added today" in page)
+kelly.post("/admin/shelf/add", {"name": "Old red print", "kind": "fabric", "qty": "2.25", "cost": "unknown", "cost_each": "", "spot": "Bin 4"})
+red = mid_of("Old red print")
+check("Unknown cost is saved as unknown, not $0", stock(red)["cost"] == "unknown" and stock(red)["qty"] == 22500)
+kelly.post("/admin/shelf/add", {"name": "Green dots", "kind": "fabric", "qty": "5", "fq": "8", "cost": "estimated", "cost_each": "6", "low_at": "6"})
+green = mid_of("Green dots")
+check("an estimate is kept as an estimate", stock(green)["cost"] == "estimated" and stock(green)["value"] == 3000)
+check("precut fat quarters are their own count, at the same cost a yard", stock(green, "fq")["qty"] == 8 and stock(green, "fq")["value"] == 1200 and stock(green, "fq")["cost"] == "estimated")
+kelly.post("/admin/shelf/add", {"name": "Kit box", "kind": "packaging", "qty": "10", "cost": "known", "cost_each": "1.00"})
+box = mid_of("Kit box")
+check("other things are kept by the piece", q("SELECT unit FROM shelf_materials WHERE id=?", box)[0]["unit"] == "pc" and stock(box, "pc")["qty"] == 10 and stock(box, "pc")["value"] == 1000)
+n = len(q("SELECT id FROM shelf_materials"))
+for bad, why in (({"name": "", "qty": "1", "cost": "unknown"}, "name"), ({"name": "X", "qty": "lots", "cost": "unknown"}, "3 1/2"),
+                 ({"name": "X", "qty": "1", "cost": "known", "cost_each": ""}, "Don't know"), ({"name": "X", "kind": "notion", "qty": "1.5", "cost": "unknown"}, "whole number")):
+    r = kelly.post("/admin/shelf/add", bad)
+    check("the phone screen catches a slip: " + why, r.status_code == 200 and why in text(r), text(r)[:300])
+check("...and saves nothing", len(q("SELECT id FROM shelf_materials")) == n)
+tiny = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA="
+kelly.post("/admin/shelf/add", {"name": "Photo fabric", "qty": "1", "cost": "unknown", "photo_data": tiny, "thumb_data": tiny})
+ph = q("SELECT photo, thumb FROM shelf_materials WHERE name='Photo fabric'")[0]
+check("a photo and its small list picture are kept", ph["photo"] and ph["thumb"] and kelly.get("/photos/" + ph["thumb"]).status_code == 200, ph)
+
+# ---------------------------------------------------------------- the shelf list
+lst = text(kelly.get("/admin/shelf"))
+check("the shelf lists what's on hand", "Blue floral" in lst and "3½ yd" in lst and "5 yd + 8 fat quarters" in lst.replace("  ", " ") and "10 pieces" in lst, lst[:600])
+check("it shows what the shelf cost, and how much is unknown", "$74.75" in lst and "plus 2 with cost unknown" in lst, lst[:500])
+check("low stock is marked", "Low" in lst and "Running low (1)" in lst)
+check("estimates and unknowns are marked", "Estimated" in lst and "Cost unknown" in lst)
+for find, yes, no in (("blue", "Blue floral", "Green dots"), ("bin 4", "Old red print", "Blue floral"), ("meadow", "Blue floral", "Kit box"), ("quilt barn b2", "Blue floral", "Old red print")):
+    t = text(kelly.get("/admin/shelf?q=" + find.replace(" ", "+")))
+    check("search finds by name, color, collection, vendor or spot: " + find, yes in t and no not in t, t[:300])
+t = text(kelly.get("/admin/shelf?kind=packaging"))
+check("filter by type", "Kit box" in t and "Blue floral" not in t)
+t = text(kelly.get("/admin/shelf?only=low"))
+check("filter: running low", "Green dots" in t and "Blue floral" not in t)
+t = text(kelly.get("/admin/shelf?only=unknown"))
+check("filter: cost unknown", "Old red print" in t and "Blue floral" not in t and "Estimate them all" in t)
+check("the recipe's fabric picker finds as she types", [m["name"] for m in kelly.get("/admin/shelf/find?q=blu").get_json()] == ["Blue floral"])
+
+# ---------------------------------------------------------------- purchases and the average cost
+r = kelly.post("/admin/shelf/{}/buy".format(blue), {"how": "yards", "amount": "6 1/2", "total": "52.00", "bought_on": "2026-12-20", "vendor": "Quilt Barn"})
+check("a purchase adds to the count and what it cost", stock(blue)["qty"] == 100000 and stock(blue)["value"] == 7475, stock(blue))
+check("the average cost follows by itself", "$7.48 a yard on average" in text(kelly.get("/admin/shelf/{}".format(blue))), text(kelly.get("/admin/shelf/{}".format(blue)))[:500])
+check("it's a second piece, and the longest is known", sorted(p["len"] for p in q("SELECT len FROM shelf_pieces WHERE material_id=?", blue)) == [35000, 65000]
+      and "Longest single piece: 6½ yd" in text(kelly.get("/admin/shelf/{}".format(blue))))
+kelly.post("/admin/shelf/{}/buy".format(blue), {"how": "bolt", "count": "2", "amount": "15", "total": "195", "bought_on": "2026-12-21"})
+check("two bolts of 15 yards are two 15-yard pieces", stock(blue)["qty"] == 400000 and stock(blue)["value"] == 26975
+      and sorted(p["len"] for p in q("SELECT len FROM shelf_pieces WHERE material_id=?", blue))[-2:] == [150000, 150000])
+kelly.post("/admin/shelf/{}/buy".format(blue), {"how": "fq", "amount": "6", "total": "21.00", "bought_on": "2026-12-21"})
+kelly.post("/admin/shelf/{}/buy".format(blue), {"how": "bundle", "count": "2", "amount": "5", "total": "40.00", "bought_on": "2026-12-21"})
+check("fat quarters and bundles go to the fat-quarter count", stock(blue, "fq")["qty"] == 16 and stock(blue, "fq")["value"] == 6100 and stock(blue)["qty"] == 400000)
+kelly.post("/admin/shelf/{}/buy".format(box), {"how": "bundle", "count": "1", "amount": "50", "total": "40.00", "bought_on": "2026-12-21"})
+kelly.post("/admin/shelf/{}/buy".format(box), {"how": "pieces", "amount": "5", "total": "7.50", "bought_on": "2026-12-21", "receipt_data": tiny})
+check("packs and pieces for other things", stock(box, "pc")["qty"] == 65 and stock(box, "pc")["value"] == 5750)
+check("a receipt photo is kept with the purchase", q("SELECT receipt FROM shelf_purchases ORDER BY id DESC LIMIT 1")[0]["receipt"] != "")
+before = (stock(blue), len(q("SELECT id FROM shelf_purchases")))
+for bad in ({"how": "yards", "amount": "", "total": "5", "bought_on": "2026-12-21"}, {"how": "yards", "amount": "2", "total": "", "bought_on": "2026-12-21"},
+            {"how": "yards", "amount": "2", "total": "5", "bought_on": "soon"}, {"how": "pieces", "amount": "2", "total": "5", "bought_on": "2026-12-21"},
+            {"how": "bolt", "count": "0", "amount": "15", "total": "5", "bought_on": "2026-12-21"}):
+    kelly.post("/admin/shelf/{}/buy".format(blue), bad)
+check("a purchase with something missing changes nothing", (stock(blue), len(q("SELECT id FROM shelf_purchases"))) == before)
+kelly.post("/admin/shelf/{}/buy".format(red), {"how": "yards", "amount": "1", "total": "8.00", "bought_on": "2026-12-21"})
+check("buying more of an Unknown fabric doesn't make the old yards known", stock(red)["cost"] == "unknown" and stock(red)["qty"] == 32500)
+last = q("SELECT * FROM shelf_purchases WHERE material_id=? ORDER BY id DESC LIMIT 1", red)[0]
+kelly.post("/admin/shelf/purchases/{}/undo".format(last["id"]))
+check("a purchase can be taken back", stock(red)["qty"] == 22500 and q("SELECT undone_at FROM shelf_purchases WHERE id=?", last["id"])[0]["undone_at"] != "")
+kelly.post("/admin/shelf/purchases/{}/undo".format(last["id"]))
+check("...only once", stock(red)["qty"] == 22500)
+plist = text(kelly.get("/admin/shelf/purchases"))
+check("the purchases page lists them", "2 bolts of 15 yd" in plist and "$195.00" in plist and "Taken back" in plist, plist[:400])
+
+# ---------------------------------------------------------------- cutting fat quarters, and pieces
+kelly.post("/admin/shelf/{}/cut-fq".format(blue), {"count": "4"})
+check("cutting 4 fat quarters moves 1 yard, and its cost, to the fat-quarter count", stock(blue)["qty"] == 390000 and stock(blue, "fq")["qty"] == 20
+      and stock(blue)["value"] + stock(blue, "fq")["value"] == 26975 + 6100 and stock(blue, "fq")["value"] == 6100 + shelf.half_up(Fraction(26975, 40)), (stock(blue), stock(blue, "fq")))
+check("the cut came off the shortest piece that's long enough", sorted(p["len"] for p in q("SELECT len FROM shelf_pieces WHERE material_id=?", blue)) == [25000, 65000, 150000, 150000])
+was = (stock(green), stock(green, "fq"))
+r = kelly.post("/admin/shelf/{}/cut-fq".format(green), {"count": "24"})
+check("fat quarters can't be cut from yards that aren't there", (stock(green), stock(green, "fq")) == was and "there's 5 yd of yardage" in text(kelly.get("/admin/shelf/{}".format(green))))
+check("pieces can't be cut into fat quarters", kelly.post("/admin/shelf/{}/cut-fq".format(box), {"count": "1"}).status_code == 302 and stock(box, "fq")["qty"] == 0)
+con = con_for()
+con.execute("BEGIN IMMEDIATE")
+try:
+    shelf.take(con, "2026-12-24T12:00:00", "check", "cut", blue, "yd", 160000, whole=True)
+    short = None
+except shelf.Short as e:
+    short = (e.have, e.longest)
+con.execute("ROLLBACK")
+con.close()
+check("a cut that must be one piece can't be longer than the longest piece", short == (390000, 150000) and stock(blue)["qty"] == 390000, short)
+
+# ---------------------------------------------------------------- saying what something cost
+kelly.post("/admin/shelf/{}/cost".format(red), {"form": "yd", "cost": "estimated", "cost_each": "5.00"})
+check("an Unknown fabric can be given an estimate", stock(red)["cost"] == "estimated" and stock(red)["value"] == 1125)
+kelly.post("/admin/shelf/{}/cost".format(red), {"form": "yd", "cost": "unknown"})
+check("...or set back to Unknown", stock(red)["cost"] == "unknown" and stock(red)["value"] == 0)
+kelly.post("/admin/shelf/add", {"name": "Mystery plaid", "qty": "4", "fq": "2", "cost": "unknown"})
+plaid = mid_of("Mystery plaid")
+r = kelly.post("/admin/shelf/estimate-unknown", {"cost_each": "6.00"})
+check("all Unknown fabric can be estimated in one go", stock(red)["cost"] == "estimated" and stock(red)["value"] == 1350 and stock(plaid)["value"] == 2400
+      and stock(plaid, "fq")["value"] == 300 and stock(plaid, "fq")["cost"] == "estimated")
+check("...and what was Known stays Known", stock(blue)["cost"] == "known" and stock(box, "pc")["cost"] == "known")
+kelly.post("/admin/shelf/{}/cost".format(red), {"form": "yd", "cost": "unknown"})
+
+# ---------------------------------------------------------------- details, and taking something off the list
+kelly.post("/admin/shelf/{}".format(green), {"name": "Green polka dots", "kind": "fabric", "color": "Green", "collection": "", "vendor": "", "spot": "Shelf A", "low_at": "2 1/2"})
+g = q("SELECT * FROM shelf_materials WHERE id=?", green)[0]
+check("details can be changed", g["name"] == "Green polka dots" and g["low_at"] == 25000 and "shelf a" in g["search"] and "Green polka dots" in text(kelly.get("/admin/shelf?q=polka")))
+r = kelly.post("/admin/shelf/{}".format(green), {"name": "Green polka dots", "kind": "notion"})
+check("a fabric with a count can't turn into pieces", r.status_code == 200 and "can't switch" in text(r) and q("SELECT unit FROM shelf_materials WHERE id=?", green)[0]["unit"] == "yd")
+kelly.post("/admin/shelf/{}/remove".format(mid_of("Photo fabric")))
+kelly.get("/admin/shelf")
+check("something can be taken off the list, history kept", "Photo fabric" not in text(kelly.get("/admin/shelf")) and q("SELECT COUNT(*) AS n FROM shelf_moves WHERE material_id=?", mid_of("Photo fabric"))[0]["n"] >= 1)
+
+# ---------------------------------------------------------------- opening stock from a spreadsheet
+tpl = body(kelly.get("/admin/shelf/template.csv"))
+check("the template has the columns and example rows", "Name,Type,Color,Collection,Vendor,Shelf spot,Yards,Fat quarters,Pieces,Cost per yard or piece,Cost is,Low stock at" in tpl and "(example)" in tpl)
+
+
+def upload(csv_text, name="stock.csv"):
+    return kelly.post("/admin/shelf/import", {"sheet": (io.BytesIO(csv_text.encode("utf-8")), name)}, content_type="multipart/form-data")
+
+
+n = len(q("SELECT id FROM shelf_materials"))
+r = upload(tpl)
+check("the template's example rows are skipped", "Added 0" in text(r) and len(q("SELECT id FROM shelf_materials")) == n, text(r)[:300])
+sheet = ("\ufeffName,Type,Color,Collection,Vendor,Shelf spot,Yards,Fat quarters,Pieces,Cost per yard or piece,Cost is,Low stock at\r\n"
+         "Sheet stripe,Fabric,Navy,Harbor,,C1,4 1/2,3,,7.00,Known,1\r\n"
+         "Sheet solid,,White,,,C1,12,,,5,estimated,\r\n"
+         "Sheet scrap,fabric,,,,,0.75,,,,,\r\n"
+         "Sheet zippers,Notions,,,,Drawer,,,24,0.50,Known,6\r\n"
+         "Blue floral,Fabric,,,,,9,,,1,Known,\r\n")
+r = upload(sheet)
+stripe_m, solid_m, scrap_m, zip_m = (mid_of(x) for x in ("Sheet stripe", "Sheet solid", "Sheet scrap", "Sheet zippers"))
+check("a spreadsheet adds its rows", "Added 4" in text(r) and stock(stripe_m)["qty"] == 45000 and stock(stripe_m)["value"] == 3150 and stock(stripe_m, "fq")["value"] == 525
+      and stock(solid_m)["cost"] == "estimated" and stock(zip_m, "pc")["qty"] == 24 and stock(zip_m, "pc")["value"] == 1200, text(r)[:300])
+check("a blank cost in the sheet is Unknown, never $0", stock(scrap_m)["cost"] == "unknown" and stock(scrap_m)["qty"] == 7500)
+check("a name that's already on the shelf is skipped, not doubled", "Skipped 1" in text(r) and stock(blue)["qty"] == 390000)
+n = len(q("SELECT id FROM shelf_materials"))
+r = upload("Name,Type,Yards,Cost per yard or piece,Cost is\nGood one,Fabric,2,5,Known\nBad one,Fabric,two,5,Known\nWorse,Gadget,1,,\nNo cost,Fabric,1,,Known\n")
+check("one bad row means nothing is added, and it says which rows", len(q("SELECT id FROM shelf_materials")) == n and "Nothing was added yet" in text(r)
+      and "Row 3 (Bad one)" in text(r) and "Row 4" in text(r) and "Row 5 (No cost)" in text(r), text(r)[:500])
+r = upload("PK\x03\x04 not really a spreadsheet", "stock.xlsx")
+check("an Excel file is turned away with how to save it as CSV", "Save it as CSV" in text(r) and len(q("SELECT id FROM shelf_materials")) == n)
+
+# ---------------------------------------------------------------- recipes and costing: Jeremy's test case
+# One fabric at $6.50 a yard: 3.25 yd + 12 fat quarters cut from yardage + 0.625 yd, plus $3.00 of pieces, 0% waste.
+kelly.post("/admin/shelf/add", {"name": "Test fabric", "qty": "", "cost": "unknown"})
+tf = mid_of("Test fabric")
+kelly.post("/admin/shelf/{}/buy".format(tf), {"how": "bolt", "count": "1", "amount": "20", "total": "130.00", "bought_on": "2026-12-22"})
+kelly.post("/admin/shelf/add", {"name": "Test pattern", "kind": "pattern", "qty": "10", "cost": "known", "cost_each": "2.00"})
+kelly.post("/admin/shelf/add", {"name": "Test label", "kind": "packaging", "qty": "10", "cost": "known", "cost_each": "1.00"})
+tp, tl = mid_of("Test pattern"), mid_of("Test label")
+check("the test fabric is $6.50 a yard", stock(tf)["qty"] == 200000 and stock(tf)["value"] == 13000 and stock(tf)["cost"] == "known")
+kelly.post("/admin/products/new?kind=item", {"name": "Test kit", "price": "95", "can_ship": "1"})
+kit = q("SELECT id FROM shop_products WHERE name='Test kit'")[0]["id"]
+K = "/admin/kits/{}".format(kit)
+t = text(kelly.get(K))
+check("a product with no recipe shows its price after fees and nothing made up", "No recipe yet" in t and "After fees" in t and "You keep" not in t, t[:500])
+kelly.post(K + "/lines", {"material_id": tf, "cut": "yd", "yards": "3.25"})
+kelly.post(K + "/lines", {"material_id": tf, "cut": "fq", "count": "12", "source": "yd"})
+kelly.post(K + "/lines", {"material_id": tf, "cut": "yd", "yards": "5/8"})
+kelly.post(K + "/lines", {"material_id": tp, "count": "1"})
+kelly.post(K + "/lines", {"material_id": tl, "count": "1"})
+t = text(kelly.get(K))
+check("TEST: labor off, the kit costs $47.69", "Costs to make $47.69" in t, t[:700])
+check("each kit takes 6 7/8 yards", "6⅞ yd of fabric in each one" in t and "12 fat quarters (cut from yardage) = 3 yd" in t)
+con = con_for()
+check("TEST: making 2 uses 13.75 yards", shelf.yards_for(con, kit, 2) == 137500 and shelf.yards(shelf.yards_for(con, kit, 2)) == "13¾", shelf.yards_for(con, kit, 2))
+c0 = dict(shelf.DEFAULTS)
+check("...and the exact cost is $47.6875 before rounding", shelf.kit_cost(con, kit, c0)["total"] == Fraction(476875, 100))
+con.close()
+check("labor isn't counted to start with", "Your time isn't counted" in t and 'type="hidden" name="labor_minutes"' in body(kelly.get(K)))
+check("Etsy and her own site are side by side", "On Etsy" in t and "On your own site" in t)
+# $95: Etsy keeps 9.5% + 45 cents = $9.48. Her site 2.9% + 30 cents = $3.06.
+check("what she keeps on Etsy, in dollars and percent", "Fees (9.5% + $0.45) − $9.48" in t and "You keep $37.83 39.8%" in t, t[:900])
+check("what she keeps on her own site", "Fees (2.9% + $0.30) − $3.06" in t and "You keep $44.25 46.6%" in t, t[:900])
+check("the price that reaches her target margin", "To keep 50%, price it at $118.86" in t and "To keep 50%, price it at $101.89" in t, t[:900])
+check("enough on the shelf to make 2 more (the third 3 1/4 yd cut wouldn't fit)", "Enough on the shelf to make 2 more" in t, t[600:1300])
+lt = text(kelly.get("/admin/kits"))
+check("the kits list shows cost and both margins", "Test kit" in lt and "$47.69" in lt and "$37.83" in lt and "$44.25" in lt, lt[:500])
+
+kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "50",
+                                    "shelf_labor_on": "1", "shelf_labor_rate": "15.00"})
+kelly.post(K, {"waste": "0", "labor_minutes": "45", "etsy_price": "", "flat_cost": ""})
+t = text(kelly.get(K))
+check("TEST: with 45 minutes at $15 an hour, $58.94", "Costs to make $58.94" in t and "Your time: 45 minutes = $11.25" in t, t[:900])
+kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "50",
+                                    "shelf_labor_rate": "15.00"})
+check("turning labor back off goes back to $47.69", "Costs to make $47.69" in text(kelly.get(K)))
+
+# An Unknown material: no clean margin.
+kelly.post(K + "/lines", {"material_id": red, "cut": "f8", "count": "2"})
+t = text(kelly.get(K))
+check("TEST: one Unknown material and no margin is shown", "no margin to show yet" in t and "You keep $" not in t and "%" not in t.split("What goes in one")[0].split("On Etsy")[1].replace("9.5%", "").replace("2.9%", ""), t[:900])
+check("...it names the material, and says Unknown isn't $0", "Old red print" in t.split("On Etsy")[0] and "never counted as $0" in t)
+check("...and the known part is shown as 'so far', not as the cost", "so far $47.69 + unknown" in t and "Costs to make $47" not in t)
+lt = text(kelly.get("/admin/kits"))
+check("the kits list shows no margin for it either", "Cost unknown" in lt and "$37.83" not in lt and "$44.25" not in lt, lt[:500])
+kelly.post("/admin/shelf/{}/cost".format(red), {"form": "yd", "cost": "estimated", "cost_each": "8.00"})
+t = text(kelly.get(K))
+check("with an estimate the margin comes back, marked Estimated, naming the material", "Costs to make $49.69" in t and "Part of this cost is an estimate: Old red print" in t and "You keep $35.83" in t, t[:900])
+line = q("SELECT id FROM shelf_recipe_lines WHERE product_id=? AND material_id=?", kit, red)[0]["id"]
+kelly.post(K + "/lines/{}/remove".format(line))
+check("a line can be taken out", "Costs to make $47.69" in text(kelly.get(K)) and "estimate" not in text(kelly.get(K)).split("On Etsy")[0])
+
+# Waste, strips, precut fat quarters, a different Etsy price.
+kelly.post(K, {"waste": "10", "labor_minutes": "0", "etsy_price": "105", "flat_cost": ""})
+t = text(kelly.get(K))
+check("10% waste adds a tenth to the fabric (6.875 -> 7.5625 yd, $52.16)", "7.5625 yd of fabric in each one (with 10% waste)" in t and "Costs to make $52.16" in t, t[:900])
+check("a different Etsy price is used for Etsy only", "Price $105.00" in t and "Price $95.00" in t and "Fees (9.5% + $0.45) − $10.43" in t)
+kelly.post(K, {"waste": "0", "labor_minutes": "0", "etsy_price": "", "flat_cost": ""})
+kelly.post(K + "/lines", {"material_id": blue, "cut": "strip", "count": "6", "width": "2 1/2"})
+kelly.post(K + "/lines", {"material_id": blue, "cut": "fq", "count": "2", "source": "fq"})
+con = con_for()
+k = shelf.kit_cost(con, kit, c0)
+con.close()
+strip = [l for l in k["lines"] if l["cut"] == "strip"][0]
+pre = [l for l in k["lines"] if l["cut"] == "fq" and l["source"] == "fq"][0]
+check("6 strips of 2 1/2 inches take 0.4167 yd of yardage", strip["need"] == 4167 and strip["form"] == "yd" and strip["words"] == "6 strips × 2½″", strip)
+check("precut fat quarters cost what the precuts cost, not what yardage costs", pre["form"] == "fq" and pre["cost"] == Fraction(stock(blue, "fq")["value"] * 2, stock(blue, "fq")["qty"]), pre)
+n = len(q("SELECT id FROM shelf_recipe_lines WHERE product_id=?", kit))
+for bad in ({"material_id": "", "cut": "yd", "yards": "1"}, {"material_id": tf, "cut": "yd", "yards": "0.3"}, {"material_id": tf, "cut": "strip", "count": "4", "width": ""},
+            {"material_id": tf, "cut": "fq", "count": ""}, {"material_id": tp, "count": ""}, {"material_id": 999999, "cut": "yd", "yards": "1"}):
+    kelly.post(K + "/lines", bad)
+check("a recipe line with something missing isn't added (yards are in eighths)", len(q("SELECT id FROM shelf_recipe_lines WHERE product_id=?", kit)) == n)
+r = kelly.post("/admin/shelf/{}/remove".format(tf))
+check("a fabric that's in a recipe can't be taken off the shelf list", q("SELECT archived FROM shelf_materials WHERE id=?", tf)[0]["archived"] == 0)
+
+# A product with no recipe (Amanda's crochet goods): an optional cost.
+amanda.post("/admin/products/new?kind=item", {"name": "Crochet beanie", "price": "24", "can_ship": "1"})
+hat = q("SELECT id FROM shop_products WHERE name='Crochet beanie'")[0]["id"]
+amanda.post("/admin/kits/{}".format(hat), {"waste": "0", "labor_minutes": "0", "etsy_price": "", "flat_cost": "6.00"})
+t = text(amanda.get("/admin/kits/{}".format(hat)))
+check("a product with no recipe can have a typed-in cost", "You keep $15.27" in t and "You keep $17.00" in t, t[t.find("On Etsy"):][:500])
+check("fee settings must be numbers", "should be a percent" in text(kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "lots"}, follow_redirects=True)))
+kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "12", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "40", "shelf_labor_rate": "15"})
+t = text(amanda.get("/admin/kits/{}".format(hat)))
+check("fees and the target margin are settings", "Fees (12% + $0.45) − $3.33" in t and "To keep 40%" in t, t[:800])
+kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "50", "shelf_labor_rate": "15"})
+
+# ---------------------------------------------------------------- the books always add up
+bad = []
+for s in q("SELECT * FROM shelf_stock"):
+    m = q("SELECT COALESCE(SUM(qty), 0) AS q, COALESCE(SUM(value), 0) AS v FROM shelf_moves WHERE material_id=? AND form=?", s["material_id"], s["form"])[0]
+    if (m["q"], m["v"]) != (s["qty"], s["value"]) or s["qty"] < 0 or s["value"] < 0:
+        bad.append((s, m))
+    if s["form"] == "yd":
+        p = q("SELECT COALESCE(SUM(len), 0) AS n FROM shelf_pieces WHERE material_id=?", s["material_id"])[0]["n"]
+        if p != s["qty"]:
+            bad.append((s, "pieces", p))
+check("every count and cost equals the sum of its history, and pieces add up to the yardage", not bad and len(q("SELECT * FROM shelf_stock")) > 10, bad[:3])
+hist = text(kelly.get("/admin/shelf/{}".format(blue)))
+check("a fabric's page shows its history", "Bought: 2 bolts of 15 yd for $195.00" in hist and "Cut into 4 fat quarters" in hist and "Already on the shelf" in hist and "Used in: Test kit" in hist, hist[-900:])
+
+# ---------------------------------------------------------------- practice fabrics
+n_mine = len(q("SELECT id FROM shelf_materials WHERE sample=0"))
+kelly.post("/admin/shelf/samples")
+check("practice fabrics and a practice kit can be added", len(q("SELECT id FROM shelf_materials WHERE sample=1")) == 10 and len(q("SELECT id FROM shop_products WHERE name LIKE 'Pasture Patchwork%'")) == 1)
+kelly.post("/admin/shelf/samples")
+check("...only once", len(q("SELECT id FROM shelf_materials WHERE sample=1")) == 10)
+pk = q("SELECT id FROM shop_products WHERE name LIKE 'Pasture Patchwork%'")[0]["id"]
+t = text(kelly.get("/admin/kits/{}".format(pk)))
+check("the practice kit has a clean cost and margin on both sides", "Costs to make $46.63" in t and "You keep $33.46 37.6%" in t and "You keep $39.49 44.4%" in t, t[t.find("On Etsy"):][:900])
+check("its photos are there", all(kelly.get("/photos/" + m["thumb"]).status_code == 200 for m in q("SELECT thumb FROM shelf_materials WHERE sample=1 AND thumb <> ''")))
+check("Kelly sees it on her (still hidden) shop", "Pasture Patchwork Throw Quilt Kit" in text(kelly.get("/")) and "Opening soon" in text(guest.get("/")))
+kelly.post("/admin/shelf/samples", {"remove": "1"})
+check("one button removes them, and only them", not q("SELECT id FROM shelf_materials WHERE sample=1") and len(q("SELECT id FROM shelf_materials")) == n_mine
+      and q("SELECT archived FROM shop_products WHERE id=?", pk)[0]["archived"] == 1 and stock(blue)["qty"] == 390000
+      and not q("SELECT 1 AS x FROM shelf_moves v LEFT JOIN shelf_materials m ON m.id = v.material_id WHERE m.id IS NULL"))
+
+# ---------------------------------------------------------------- she sells for herself
+s_page = text(kelly.get("/admin/settings"))
+check("the farm's Stripe key isn't hers: card payments say not set up", "Card payments Not set up yet" in s_page and "THREADEDPASTURES_STRIPE_SECRET_KEY" in s_page, s_page[:600])
+kelly.post("/admin/visibility", {"which": "shop", "hidden": "0"})
+check("the shop can't be opened while it would only take the practice card", "Opening soon" in body(guest.get("/")) and "can't open to customers yet" in text(kelly.get("/admin")))
+check("sales tax is the farm's rate (same place), hers to file", "6.475%" in s_page and "yours to file" in s_page and "The farm files it" not in s_page, s_page[-700:])
+kelly.post("/cart/add", {"product_id": str(kit), "qty": "1"})
+r = kelly.post("/checkout", {"name": "Kelly Test", "email": "kelly@example.com", "phone": "4175550100", "how": "ship", "agree": "on",
+                             "ship_line1": "1 Main", "ship_city": "Rogersville", "ship_state": "MO", "ship_zip": "65742"})
+code = loc(r).rstrip("/").split("/")[-1]
+r = kelly.get("/pay/" + code)
+check("signed in, her checkout uses the practice card page, never the farm's Stripe", r.status_code == 200 and "4242" in body(r) and not CREATED, (r.status_code, loc(r), CREATED))
+kelly.post("/pay/" + code, {"card": "4242 4242 4242 4242"})
+o = q("SELECT * FROM shop_orders WHERE code=?", code)[0]
+check("the practice order is paid, with Missouri tax", o["status"] == "paid" and abs(o["tax"] - round(95 * 0.06475, 2)) < 0.011, o)
+run("UPDATE shop_orders SET test=0 WHERE code=?", code)
+period = o["paid_at"][:7]
+mine = text(kelly.get("/admin/reports/sales-tax?period=" + period))
+check("her own Sales tax page has the sale", "Threaded Pastures orders" in mine and "$95" in mine and "1 order" in mine, mine[:700])
+farms = text(jer.get("/shop/admin/reports/sales-tax?period=" + period))
+check("the farm's Sales tax tab does NOT", "Threaded Pastures" not in farms and "$95" not in farms and "0 orders" in farms, farms[:700])
+csv_mine = body(kelly.get("/admin/reports/sales-tax.csv?period=" + period))
+check("her spreadsheet names her shop, not the farm's", "Threaded Pastures" in csv_mine and "Farm shop" not in csv_mine and "Kelly Test" in csv_mine)
+check("the farm's spreadsheet doesn't have it", "Kelly Test" not in body(jer.get("/shop/admin/reports/sales-tax.csv?period=" + period)))
+op = text(kelly.get("/admin/orders/" + code))
+check("she marks her own refunds (it's her Stripe)", "Refunded this order?" in op and "Ask Jeremy" not in op)
+kelly.post("/admin/orders/{}/refunded".format(code), {"amount": "10"})
+check("...and can", q("SELECT refunded_amount FROM shop_orders WHERE code=?", code)[0]["refunded_amount"] == 10)
+check("Emily still can't mark refunds on the farm's Stripe", emily.post("/admin/orders/NOPE/refunded").status_code in (403, 404))
+check("her receipt doesn't say the farm takes the payment", "Payments by Gooseberry Bridge Farm" not in (q("SELECT email_html FROM outbox ORDER BY id DESC LIMIT 1")[0]["email_html"] or ""))
+check("her shop has its own daily email limit", json.loads(q("SELECT value FROM shop_settings WHERE key='email_daily_limit'")[0]["value"]) == 15
+      and json.loads(q("SELECT value FROM shop_settings WHERE key='email_daily_limit'", store=EMILY)[0]["value"]) == 20)
+check("the farm's webhook doesn't know her shop", Client(wsgi.application).post("/threadedpastures/stripe/webhook", base_url="https://" + FARM).status_code == 400)
+
+# With her own Stripe keys in place (a second start of her shop, as on the server after Jeremy adds them).
+os.environ.update(THREADEDPASTURES_STRIPE_SECRET_KEY="sk_test_kellys_own", THREADEDPASTURES_STRIPE_WEBHOOK_SECRET="whsec_kellys_own")
+store = farm_stores.by_key(KEY)
+farm2 = shop_mod.create_app()
+hers = shop_mod.create_app(store, farm=farm2)
+k2 = Person(HOST, hers)
+k2.post("/account/login", {"email": "kelly@example.com", "password": "kellys-own-words"})
+check("with her keys: card payments show her own Stripe in test mode", "Card payments Stripe test mode" in text(k2.get("/admin/settings")), text(k2.get("/admin/settings"))[:500])
+check("her shop still isn't on the farm's list of shops it sells for", [a.extensions["farm_shop"]["key"] for a in farm2.extensions["farm_shop"]["stores"]] == [])
+k2.post("/admin/visibility", {"which": "shop", "hidden": "0"})
+buyer = Person(HOST, hers)
+check("now the shop can open", "Test kit" in text(buyer.get("/")))
+buyer.post("/cart/add", {"product_id": str(kit), "qty": "1"})
+r = buyer.post("/checkout", {"name": "Pat Buyer", "email": "pat@example.com", "phone": "4175550100", "how": "ship", "agree": "on",
+                             "ship_line1": "1 Main", "ship_city": "Tulsa", "ship_state": "OK", "ship_zip": "74101"})
+code2 = loc(r).rstrip("/").split("/")[-1]
+r = buyer.get("/pay/" + code2)
+kw = CREATED[-1] if CREATED else {}
+check("checkout goes to Stripe with HER key, never the farm's", loc(r).startswith("https://checkout.stripe.test/") and kw.get("api_key") == "sk_test_kellys_own", (loc(r), kw.get("api_key")))
+sid = list(SESSIONS)[-1]
+SESSIONS[sid].update(status="complete", payment_status="paid", payment_intent="pi_kelly_1")
+
+
+def stripe_says(app, secret):
+    payload = json.dumps({"type": "checkout.session.completed", "data": {"object": SESSIONS[sid]}})
+    ts = int(time.time())
+    v1 = hmac.new(secret.encode(), "{}.{}".format(ts, payload).encode(), hashlib.sha256).hexdigest()
+    return Client(app).post("/stripe/webhook", data=payload, base_url="https://" + HOST, headers={"Stripe-Signature": "t={},v1={}".format(ts, v1)},
+                            content_type="application/json")
+
+
+check("a message signed with the farm's secret is refused at her address", stripe_says(hers, "whsec_the_farms").status_code == 400
+      and q("SELECT status FROM shop_orders WHERE code=?", code2)[0]["status"] == "pending")
+check("Stripe's message with her own secret completes the order", stripe_says(hers, "whsec_kellys_own").status_code == 200
+      and q("SELECT status FROM shop_orders WHERE code=?", code2)[0]["status"] == "paid")
+check("no tax on an order shipped out of state", q("SELECT tax FROM shop_orders WHERE code=?", code2)[0]["tax"] == 0)
+k2.post("/admin/visibility", {"which": "shop", "hidden": "1"})
+
+# ---------------------------------------------------------------- 1,000 fabrics stay quick
+con = con_for()
+con.execute("BEGIN IMMEDIATE")
+for i in range(1000):
+    name = "Bulk fabric {:04d}".format(i)
+    cur = con.execute("INSERT INTO shelf_materials(name, kind, unit, color, collection, spot, search, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                      (name, "fabric", "yd", ["Red", "Blue", "Green", "Gold"][i % 4], "Collection {}".format(i % 25), "Bin {}".format(i % 40),
+                       "{} {} collection {} bin {}".format(name, ["red", "blue", "green", "gold"][i % 4], i % 25, i % 40).lower(), "2026-12-24T12:00:00-06:00"))
+    shelf.put(con, "2026-12-24T12:00:00-06:00", "check", "open", cur.lastrowid, "yd", 10000 + (i % 9) * 2500, 650 + i, "known" if i % 3 else "unknown", "Already on the shelf")
+con.execute("COMMIT")
+con.close()
+kelly.get("/admin/shelf")
+t0 = time.time()
+first = text(kelly.get("/admin/shelf"))
+found = text(kelly.get("/admin/shelf?q=bulk+0777"))
+page9 = text(kelly.get("/admin/shelf?page=9&kind=fabric"))
+picker = kelly.get("/admin/shelf/find?q=bulk+fabric+09").get_json()
+kits_page = kelly.get("/admin/kits")
+took = time.time() - t0
+check("with 1,000 fabrics the shelf comes in pages of 50", "page 1 of 21" in first and first.count("Bulk fabric") == 50 - first.count("Sheet ") - sum(first.count(x) for x in ("Blue floral", "Green polka dots", "Kit box")), first[:300])
+check("search still finds one fabric among 1,000", "Bulk fabric 0777" in found and "1 match" in found and "Bulk fabric 0776" not in found)
+check("later pages work, and the picker gives a short list", "page 9 of" in page9 and len(picker) == 12 and kits_page.status_code == 200)
+check("five pages with 1,000 fabrics take a few seconds at most", took < 8.0, "{:.2f}s".format(took))
+sys.stderr.write("five pages with 1,000 fabrics: {:.2f}s\n".format(took))
+
+# ---------------------------------------------------------------- starting up again keeps everything
+before = (len(q("SELECT id FROM shelf_materials")), len(q("SELECT id FROM shelf_moves")), stock(blue))
+shop_mod.create_app(store, farm=shop_mod.create_app())
+check("starting again keeps the shelf as it was", (len(q("SELECT id FROM shelf_materials")), len(q("SELECT id FROM shelf_moves")), stock(blue)) == before)
+
+print(json.dumps({"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
+                  "total": len(results), "failures": failures}, indent=1))
+sys.exit(1 if failures else 0)

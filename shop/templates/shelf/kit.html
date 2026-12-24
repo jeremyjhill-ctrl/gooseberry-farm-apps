@@ -1,0 +1,97 @@
+{% extends "shelf/base.html" %}
+{% from "shelf/_bits.html" import swatch, cost_tag %}
+{% block title %}{{ p.name }}{% endblock %}
+{% set k = p.cost %}{% set rec = k.recipe %}
+{% macro place(title, ch, note) %}
+<div class="card">
+  <h3>{{ title }}</h3>
+  {% if not ch.price %}<div class="muted">No price yet.</div>
+  {% else %}
+  <div class="line"><span>Price</span><span>{{ usd(ch.price) }}</span></div>
+  <div class="line"><span>Fees <span class="muted">({{ note }})</span></span><span>− {{ usd(ch.fees) }}</span></div>
+  {% if k.state == 'unknown' %}
+  <div class="line"><span>Costs to make</span><span>{{ cost_tag('unknown') }}</span></div>
+  <div class="line keep"><span>You keep</span><span class="muted" style="font-size:15px">can't say yet</span></div>
+  {% elif k.state == 'none' %}
+  <div class="line keep"><span>After fees</span><span>{{ usd(ch.price - ch.fees) }}</span></div>
+  {% else %}
+  <div class="line"><span>Costs to make{% if k.state == 'estimated' %} {{ cost_tag('estimated') }}{% endif %}</span><span>− {{ usd(k.cents) }}</span></div>
+  <div class="line keep"><span>You keep</span><span class="{{ 'minus' if ch.keeps < 0 }}">{{ usd(ch.keeps) }} <small>{{ ch.margin }}%</small></span></div>
+  {% endif %}
+  {% if ch.target_price %}<div class="muted">To keep {{ c.shelf_target }}%, price it at <b>{{ usd(ch.target_price) }}</b>.</div>{% endif %}
+  {% endif %}
+</div>
+{% endmacro %}
+{% block shelf %}
+<a href="{{ url_for('shelf_kits') }}" style="font-weight:700;text-decoration:none">‹ Kits &amp; pricing</a>
+<div class="row between"><h1>{{ p.name }}</h1><a href="{{ url_for('admin_product', pid=p.id) }}">Edit the name, price and photo</a></div>
+
+{% if k.state == 'unknown' %}<div class="warn" role="alert"><b>Some of the cost is unknown, so there's no margin to show yet.</b> Unknown is never counted as $0.
+  Say what {% for n in k.unknown %}<b>{{ n }}</b>{{ ', ' if not loop.last }}{% endfor %} cost (open it on the Shelf), even as an estimate.</div>
+{% elif k.state == 'estimated' %}<div class="warn"><b>Part of this cost is an estimate:</b> {{ k.estimated|join(', ') }}. What you keep is only as good as those guesses.</div>{% endif %}
+
+<div class="chan">
+  {{ place('On Etsy', p.etsy, c.shelf_etsy_pct ~ '% + ' ~ usd(c.shelf_etsy_fixed)) }}
+  {{ place('On your own site', p.site, c.shelf_site_pct ~ '% + ' ~ usd(c.shelf_site_fixed)) }}
+</div>
+
+<section class="card lines">
+  <div class="row between"><h2>What goes in one</h2>
+    {% if rec.lines %}<span>{% if k.state == 'unknown' %}<span class="muted">so far</span> <b>{{ usd(half_up(k.known_part + k.labor)) }}</b> <span class="muted">+ unknown</span>{% else %}<span class="muted">Costs to make</span> <b style="font-size:20px">{{ usd(k.cents) }}</b>{% endif %}</span>{% endif %}</div>
+  {% for l in k.lines %}
+  <div class="l">{{ swatch(l) }}
+    <span class="mid"><a href="{{ url_for('shelf_material', mid=l.material_id) }}"><b>{{ l.name }}</b></a>
+      <div>{{ l.words }}{% if l.form == 'yd' and l.cut != 'yd' %} <span class="muted">= {{ yards(l.need) }} yd</span>{% elif l.cut == 'yd' and l.need != l.qty %} <span class="muted">= {{ yards(l.need) }} yd with waste</span>{% endif %}</div>
+      <div class="muted">On the shelf: {{ qty_text(l.form, l.have) }}{% if l.have < l.need %} <span class="tag red">Short</span>{% endif %}</div></span>
+    <span class="num">{% if l.cents is none %}{{ cost_tag('unknown') }}{% else %}<b>{{ usd(l.cents) }}</b>{% if l.state == 'estimated' %}<div>{{ cost_tag('estimated') }}</div>{% endif %}{% endif %}
+      <form method="post" action="{{ url_for('shelf_kit_line_remove', pid=p.id, lid=l.id) }}"><button class="linkbtn" style="font-size:13px">Remove</button></form></span>
+  </div>
+  {% else %}<p class="muted" style="margin:0">No recipe yet. Add each fabric and supply that goes into one, below.{% if rec.flat_cost is not none %} For now it uses the cost typed in under “Other settings”.{% endif %}</p>{% endfor %}
+  {% if rec.lines %}
+  <div class="muted" style="border-top:1px solid #EEEFE8;padding-top:10px">
+    {% if k.yards %}{{ yards(k.yards) }} yd of fabric in each one{{ ' (with ' ~ waste_text(rec.waste_bp) ~ '% waste)' if rec.waste_bp }}. {% endif %}
+    {% if c.shelf_labor_on and rec.labor_minutes %}Your time: {{ rec.labor_minutes }} minutes = {{ usd(half_up(k.labor)) }}. {% elif not c.shelf_labor_on %}Your time isn't counted. {% endif %}
+    {% if can_make is not none %}<br><b>Enough on the shelf to make {{ can_make }}{{ '+' if can_make >= 200 }} more.</b>{% for s in short %} {{ s.name }} {{ s.words }}.{% endfor %}{% endif %}
+  </div>{% endif %}
+</section>
+
+<form method="post" action="{{ url_for('shelf_kit_line', pid=p.id) }}" class="card" id="add" data-shows autocomplete="off">
+  <h2>Add to the recipe</h2>
+  <div class="finder" data-url="{{ url_for('shelf_find') }}">
+    <label>What goes in? <input type="text" name="find" placeholder="Start typing a fabric or supply" autocomplete="off"></label>
+    <div class="found" hidden></div>
+  </div>
+  <input type="hidden" name="material_id" value=""><input type="hidden" name="unit" value="">
+  <div data-show-for="unit:yd" style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">How is it cut?</b>
+    <div class="pills">
+      <label><input type="radio" name="cut" value="yd" checked> Yards</label>
+      <label><input type="radio" name="cut" value="fq"> Fat quarters</label>
+      <label><input type="radio" name="cut" value="f8"> Fat eighths</label>
+      <label><input type="radio" name="cut" value="strip"> Strips</label>
+    </div></div>
+  <div data-show-for="unit:yd">
+    <label data-show-for="cut:yd">Yards in each one <input type="text" name="yards" inputmode="decimal" placeholder="3 1/4"></label>
+    <div class="grid" style="grid-template-columns:1fr 1fr" data-show-for="cut:fq f8 strip">
+      <label>How many <input type="text" name="count" inputmode="numeric" placeholder="12"></label>
+      <label data-show-for="cut:strip">How wide (inches) <input type="text" name="width" inputmode="decimal" placeholder="2 1/2"></label>
+      <label data-show-for="cut:fq">Taken from <select name="source"><option value="yd">Cut from the yardage</option><option value="fq">My precut fat quarters</option></select></label>
+    </div>
+  </div>
+  <label data-show-for="unit:pc">How many in each one <input type="text" name="count" inputmode="numeric" placeholder="1"></label>
+  <button class="btn" style="align-self:flex-start">Add it</button>
+  <div class="muted">A yards cut comes off as one piece. A fat quarter is ¼ yard, a fat eighth is ⅛ yard, and strips are counted across the width (how many × how wide ÷ 36).</div>
+</form>
+
+<form method="post" class="card" id="other">
+  <h2>Other settings</h2>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+    <label>Waste to allow (%) <input type="text" name="waste" inputmode="decimal" value="{{ waste_text(rec.waste_bp) }}"></label>
+    <label>Price on Etsy <input type="text" name="etsy_price" inputmode="decimal" value="{{ '%d.%02d'|format(rec.etsy_price // 100, rec.etsy_price % 100) if rec.etsy_price is not none else '' }}" placeholder="same as your site ({{ usd(p.price_cents) }})"></label>
+    {% if c.shelf_labor_on %}<label>Your time to make one (minutes) <input type="text" name="labor_minutes" inputmode="numeric" value="{{ rec.labor_minutes or '' }}" placeholder="45"></label>
+    {% else %}<input type="hidden" name="labor_minutes" value="{{ rec.labor_minutes or 0 }}">{% endif %}
+    {% if not rec.lines %}<label>Cost to make one, if there's no recipe <input type="text" name="flat_cost" inputmode="decimal" value="{{ '%d.%02d'|format(rec.flat_cost // 100, rec.flat_cost % 100) if rec.flat_cost is not none else '' }}" placeholder="optional"></label>{% endif %}
+  </div>
+  <button class="btn ghost" style="align-self:flex-start">Save</button>
+  <div class="muted">Waste adds a little extra to every fabric cut. {% if not c.shelf_labor_on %}Your time isn't counted as a cost; that's switched on under <a href="{{ url_for('shelf_settings') }}">Fees and labor</a>.{% endif %}</div>
+</form>
+{% endblock %}

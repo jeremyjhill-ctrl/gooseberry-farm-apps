@@ -1,0 +1,26 @@
+{% extends "shelf/base.html" %}
+{% block title %}Bring in a spreadsheet{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block shelf %}
+<a href="{{ url_for('shelf_home') }}" style="font-weight:700;text-decoration:none">‹ Shelf</a>
+<h1>Bring in a spreadsheet</h1>
+{% if done %}<div class="flash" role="status">Added {{ done.added }} to the shelf.{% if done.skipped %} Skipped {{ done.skipped|length }} already on the shelf by the same name: {{ done.skipped[:8]|join(', ') }}{{ '…' if done.skipped|length > 8 }}.{% endif %}
+  <a href="{{ url_for('shelf_home') }}">See the shelf</a></div>{% endif %}
+{% if problems %}<div class="card stop"><h2>Nothing was added yet</h2>
+  <div class="muted">Fix these in the spreadsheet and choose it again. It's all or nothing, so the shelf never ends up half filled.</div>
+  <ul style="margin:0;padding-left:20px">{% for p in problems[:40] %}<li>{{ p }}</li>{% endfor %}</ul>
+  {% if problems|length > 40 %}<div class="muted">…and {{ problems|length - 40 }} more.</div>{% endif %}</div>{% endif %}
+<section class="card">
+  <h2>1. Get the template</h2>
+  <div class="muted">One row for each fabric or supply. Only the Name is needed; fill in what you know. The example rows are skipped.</div>
+  <a class="btn ghost" href="{{ url_for('shelf_template') }}" style="align-self:flex-start">Download the template</a>
+  <div class="muted">Columns: {{ columns|join(', ') }}.<br>
+    <b>Yards</b> can be 3.5 or 3 1/2. <b>Cost is</b> Known, Estimated or Unknown (blank cost = Unknown, never $0). <b>Type</b> is Fabric unless you say Batting, Pattern, Notion or Packaging.</div>
+</section>
+<form method="post" enctype="multipart/form-data" class="card">
+  <h2>2. Choose the filled-in file</h2>
+  <div class="muted">Save it as CSV first (in Excel: File &gt; Save As &gt; CSV; in Numbers: File &gt; Export To &gt; CSV; in Google Sheets: File &gt; Download &gt; CSV).</div>
+  <input type="file" name="sheet" accept=".csv,text/csv" required>
+  <button class="btn big">Add these to the shelf</button>
+</form>
+{% endblock %}

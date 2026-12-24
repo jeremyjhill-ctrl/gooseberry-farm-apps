@@ -1,0 +1,14 @@
+{# Small pieces the Shelf pages share. #}
+{% macro swatch(m, cls='') -%}
+<span class="sw {{ cls }}">{% if m.thumb or (cls and m.photo) %}<img src="{{ url_for('photo', name=(m.photo if cls and m.photo else m.thumb)) }}" alt="" loading="lazy">{% else %}{{ (m.name or '?')[:1]|upper }}{% endif %}</span>
+{%- endmacro %}
+{% macro cost_tag(state) -%}
+{% if state == 'unknown' %}<span class="tag red">Cost unknown</span>{% elif state == 'estimated' %}<span class="tag amber">Estimated</span>{% endif %}
+{%- endmacro %}
+{% macro cost_pills(chosen='unknown', known='I know it', guess='My best guess', dunno='Don’t know') -%}
+<div class="pills" role="radiogroup" aria-label="How sure is the cost?">
+  <label><input type="radio" name="cost" value="known" {{ 'checked' if chosen == 'known' }}> {{ known }}</label>
+  <label><input type="radio" name="cost" value="estimated" {{ 'checked' if chosen == 'estimated' }}> {{ guess }}</label>
+  <label><input type="radio" name="cost" value="unknown" {{ 'checked' if chosen not in ('known', 'estimated') }}> {{ dunno }}</label>
+</div>
+{%- endmacro %}

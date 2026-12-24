@@ -1,0 +1,36 @@
+{% extends "shelf/base.html" %}
+{% from "shelf/_bits.html" import cost_pills %}
+{% block title %}Add to the shelf{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block shelf %}
+<a href="{{ url_for('shelf_home') }}" style="font-weight:700;text-decoration:none">‹ Shelf</a>
+<div class="row between"><h1>Add to the shelf</h1>{% if added %}<span class="tag in">{{ added }} added today</span>{% endif %}</div>
+{% for e in errors %}<div class="flash" style="border-color:var(--red)">{{ e }}</div>{% endfor %}
+{% set kind = f.kind or sticky.kind or 'fabric' %}
+<form method="post" class="card" data-shows autocomplete="off">
+  <label class="camera"><input type="file" accept="image/*" capture="environment" data-shelf-photo="photo_data" data-shelf-thumb="thumb_data">
+    <span>Take a photo</span><span class="again" hidden>Retake</span></label>
+  <input type="hidden" name="photo_data" value="{{ f.photo_data or '' }}"><input type="hidden" name="thumb_data" value="{{ f.thumb_data or '' }}">
+  <label class="bigfield">Name <input type="text" name="name" value="{{ f.name or '' }}" required maxlength="120" placeholder="Blue floral"></label>
+  <label class="bigfield" data-show-for="kind:fabric">Yards <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="decimal" placeholder="3 1/2"></label>
+  <label class="bigfield" data-show-for="kind:batting pattern notion packaging">How many <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="numeric" placeholder="10"></label>
+  <div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">What did it cost?</b>
+    {{ cost_pills(f.cost or sticky.cost or 'unknown') }}</div>
+  <label class="bigfield" data-show-for="cost:known estimated"><span data-show-for="kind:fabric">Cost a yard</span><span data-show-for="kind:batting pattern notion packaging">Cost each</span>
+    <input type="text" name="cost_each" value="{{ f.cost_each or '' }}" inputmode="decimal" placeholder="6.50"></label>
+  <details {{ 'open' if kind != 'fabric' or f.fq or f.low_at }}><summary style="font-weight:700;cursor:pointer">More: type, color, collection, where it is</summary>
+    <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
+      <label>Type <select name="kind">{% for k, label in SHELF_KINDS %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Color <input type="text" name="color" value="{{ f.color or '' }}" maxlength="80"></label>
+      <label>Collection <input type="text" name="collection" value="{{ f.collection if f else (sticky.collection or '') }}" maxlength="80"></label>
+      <label>Vendor <input type="text" name="vendor" value="{{ f.vendor if f else (sticky.vendor or '') }}" maxlength="80"></label>
+      <label>Shelf spot <input type="text" name="spot" value="{{ f.spot if f else (sticky.spot or '') }}" maxlength="80" placeholder="Shelf B2"></label>
+      <label data-show-for="kind:fabric">Precut fat quarters of it (besides the yardage) <input type="text" name="fq" value="{{ f.fq or '' }}" inputmode="numeric" placeholder="0"></label>
+      <label>Tell me when it's down to <input type="text" name="low_at" value="{{ f.low_at or '' }}" inputmode="decimal" placeholder="leave blank for no mark"></label>
+      <div class="muted">Type, collection, vendor and shelf spot stay filled in for the next one, so a whole shelf goes quickly.</div>
+    </div>
+  </details>
+  <button class="btn big">Save and add the next one</button>
+</form>
+<p class="muted" style="margin:0;text-align:center">Don't know what it cost? Choose “Don't know”. It's never counted as free.</p>
+{% endblock %}

@@ -56,16 +56,16 @@
   {% for p in o.passes %}<div class="row between"><a href="{{ url_for('pass_page', code=p.code) }}"><b>{{ p.title }}</b> <span class="code">{{ pretty_code(p.code) }}</span></a><span class="muted">{{ 'for ' ~ p.gift_for if p.gift_for }}</span></div>{% endfor %}
 </section>
 {% endif %}
-{% if STORE and o.status == 'paid' and not farm_staff() and not o.refunded_amount %}<p class="muted" style="margin:0">Need to refund this order? Ask Jeremy: refunds are made from the farm's card account.</p>{% endif %}
-{% if o.status == 'paid' and (not STORE or farm_staff() or o.refunded_amount) %}
+{% if HOSTED and o.status == 'paid' and not farm_staff() and not o.refunded_amount %}<p class="muted" style="margin:0">Need to refund this order? Ask Jeremy: refunds are made from the farm's card account.</p>{% endif %}
+{% if o.status == 'paid' and (not HOSTED or farm_staff() or o.refunded_amount) %}
 <section class="card" id="refund">
   {% if o.refunded_amount %}
-  <div class="row between"><span><span class="tag grey">Refunded {{ money(o.refunded_amount) }}</span> <span class="muted">marked {{ (o.refunded_at or '')[:10] }}; {{ 'taken off the Money page' if STORE else 'left out of the sales-tax report' }}</span></span>
-    {% if not STORE or farm_staff() %}<form method="post" action="{{ url_for('admin_order_refunded', code=o.code) }}"><input type="hidden" name="undo" value="1"><button class="linkbtn">Remove the refund mark</button></form>{% endif %}</div>
+  <div class="row between"><span><span class="tag grey">Refunded {{ money(o.refunded_amount) }}</span> <span class="muted">marked {{ (o.refunded_at or '')[:10] }}; {{ 'taken off the Money page' if HOSTED else 'left out of the sales-tax report' }}</span></span>
+    {% if not HOSTED or farm_staff() %}<form method="post" action="{{ url_for('admin_order_refunded', code=o.code) }}"><input type="hidden" name="undo" value="1"><button class="linkbtn">Remove the refund mark</button></form>{% endif %}</div>
   {% else %}
   <details><summary style="font-weight:700;cursor:pointer">Refunded this order?</summary>
     <form method="post" action="{{ url_for('admin_order_refunded', code=o.code) }}" style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
-      <div class="muted">Make the refund itself in Stripe{% if stripe_link %} (<a href="{{ stripe_link }}" target="_blank" rel="noopener">open it</a>){% endif %}. Then mark it here, so the {{ "sales-tax report and " ~ STORE.owner ~ "'s Money page leave" if STORE else 'sales-tax report leaves' }} it out. A partial refund takes off its share of the items, shipping and tax.</div>
+      <div class="muted">Make the refund itself in Stripe{% if stripe_link %} (<a href="{{ stripe_link }}" target="_blank" rel="noopener">open it</a>){% endif %}. Then mark it here, so the {{ "sales-tax report and " ~ STORE.owner ~ "'s Money page leave" if HOSTED else 'sales-tax report leaves' }} it out. A partial refund takes off its share of the items, shipping and tax.</div>
       <label style="max-width:240px">Amount refunded <input type="text" name="amount" inputmode="decimal" value="{{ '%.2f'|format(o.total) }}"></label>
       <button class="btn ghost" style="align-self:flex-start">Mark refunded</button>
     </form></details>

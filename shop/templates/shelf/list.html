@@ -1,0 +1,68 @@
+{% extends "shelf/base.html" %}
+{% from "shelf/_bits.html" import swatch, cost_tag %}
+{% block title %}Shelf{% endblock %}
+{% block shelf %}
+<div class="row between"><h1>Shelf</h1>
+  <div class="row"><a class="btn" href="{{ url_for('shelf_add') }}">+ Add to the shelf</a>
+    <a class="btn ghost" href="{{ url_for('shelf_purchases') }}">Purchases</a>
+    <a class="btn ghost" href="{{ url_for('shelf_import') }}">Bring in a spreadsheet</a></div></div>
+{% if t.samples %}<form method="post" action="{{ url_for('shelf_samples') }}" class="note row between"><input type="hidden" name="remove" value="1">
+  <span>{{ t.samples }} practice fabrics and supplies are on the shelf, with a practice kit, so you can try things out.</span>
+  <button class="linkbtn">Remove the practice fabrics</button></form>{% endif %}
+{% if t.materials %}
+<div class="totals">
+  <div class="stat"><span class="muted">On the shelf</span><b>{{ '{:,}'.format(t.materials) }}</b><span class="muted">fabrics and supplies</span></div>
+  <div class="stat"><span class="muted">Yardage</span><b>{{ yards(t.yd) }} yd</b><span class="muted">{{ '+ ' ~ qty_text('fq', t.fq) if t.fq else 'no precut fat quarters' }}</span></div>
+  <div class="stat"><span class="muted">What it cost</span><b>{{ usd(t.value) }}</b>
+    <span class="muted">{% if t.unknown %}<a href="{{ url_for('shelf_home', only='unknown') }}">plus {{ t.unknown }} with cost unknown</a>{% elif t.estimated %}some of it estimated{% else %}all of it known{% endif %}</span></div>
+  <a class="stat" href="{{ url_for('shelf_home', only='low') }}" style="text-decoration:none;color:inherit"><span class="muted">Running low</span><b>{{ t.low }}</b><span class="muted">at or under their mark</span></a>
+</div>
+<form method="get" class="card" style="gap:10px">
+  <div class="row" style="align-items:end">
+    <label style="flex:1 1 220px">Find <input type="text" name="q" value="{{ q }}" placeholder="Name, color, collection, vendor or shelf spot" autocomplete="off"></label>
+    <label style="flex:0 1 170px">Type <select name="kind"><option value="">Everything</option>{% for k, label in SHELF_KINDS %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }}</option>{% endfor %}</select></label>
+    {% if only %}<input type="hidden" name="only" value="{{ only }}">{% endif %}
+    <button class="btn">Find</button>
+  </div>
+  <div class="row" style="gap:8px">
+    <a class="pill {{ 'on' if not only }}" href="{{ url_for('shelf_home', q=q, kind=kind) }}">All</a>
+    <a class="pill {{ 'on' if only == 'low' }}" href="{{ url_for('shelf_home', q=q, kind=kind, only='low') }}">Running low ({{ t.low }})</a>
+    <a class="pill {{ 'on' if only == 'unknown' }}" href="{{ url_for('shelf_home', q=q, kind=kind, only='unknown') }}">Cost unknown ({{ t.unknown }})</a>
+  </div>
+</form>
+{% if only == 'unknown' and t.unknown %}
+<form method="post" action="{{ url_for('shelf_estimate_unknown') }}" class="card">
+  <h2>Older fabric with no receipt?</h2>
+  <div class="muted">Give all the fabric whose cost is unknown one estimated cost a yard. Kits that use it then show what you keep, marked “Estimated”. You can still fix any single fabric later.</div>
+  <div class="row" style="align-items:end"><label style="flex:0 1 220px">Estimated cost a yard <input type="text" name="cost_each" inputmode="decimal" placeholder="6.50" required></label>
+    <button class="btn">Estimate them all</button></div>
+</form>{% endif %}
+<section class="card" style="gap:0">
+  <div class="muted" style="padding-bottom:6px">{{ '{:,}'.format(found) }} {{ 'match' if found == 1 else 'matches' }}{% if pages > 1 %} · page {{ page }} of {{ pages }}{% endif %}</div>
+  {% for m in items %}
+  <a class="shelfrow" href="{{ url_for('shelf_material', mid=m.id) }}">
+    {{ swatch(m) }}
+    <span class="mid"><b>{{ m.name }}</b>
+      <span class="muted">{{ [KIND_NAMES[m.kind] if m.kind != 'fabric' else '', m.color, m.collection, m.spot]|select|join(' · ') }}</span>
+      <span>{% if m.low %}<span class="tag red">Low</span> {% endif %}{{ cost_tag(m.cost_state) }}</span></span>
+    <span class="end"><b>{% for s in m.on_hand %}{{ '+ ' if not loop.first }}{{ s.words }}{% if not loop.last %}<br>{% endif %}{% else %}{{ '0 yd' if m.unit == 'yd' else '0 pieces' }}{% endfor %}</b>
+      {% if m.unit == 'yd' and m.pieces > 1 %}<div class="muted">longest piece {{ yards(m.longest) }} yd</div>{% endif %}
+      {% if m.value %}<div class="muted">{{ usd(m.value) }}</div>{% endif %}</span>
+  </a>
+  {% else %}<p class="muted" style="margin:0">Nothing matches. Try fewer letters, or <a href="{{ url_for('shelf_home') }}">see everything</a>.</p>{% endfor %}
+</section>
+{% if pages > 1 %}<div class="pager">
+  {% if page > 1 %}<a class="btn ghost" href="{{ url_for('shelf_home', q=q, kind=kind, only=only, page=page - 1) }}">‹ Back</a>{% endif %}
+  <span class="muted">Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a class="btn ghost" href="{{ url_for('shelf_home', q=q, kind=kind, only=only, page=page + 1) }}">Next ›</a>{% endif %}
+</div>{% endif %}
+{% else %}
+<section class="card" style="align-items:flex-start">
+  <h2>Nothing on the shelf yet</h2>
+  <p style="margin:0">The shelf is where every fabric, batting, pattern and notion lives, with how much you have and what it cost. Add them one at a time from your phone as you go through the shelves, or bring in a spreadsheet.</p>
+  <div class="row"><a class="btn" href="{{ url_for('shelf_add') }}">+ Add your first fabric</a>
+    <form method="post" action="{{ url_for('shelf_samples') }}"><button class="btn ghost">Try it with a few practice fabrics</button></form></div>
+  <div class="muted">Practice fabrics are made up. One button removes them again.</div>
+</section>
+{% endif %}
+{% endblock %}

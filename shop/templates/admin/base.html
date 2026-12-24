@@ -10,11 +10,13 @@
   <a href="{{ url_for('admin_pages') }}" class="{{ 'on' if '/admin/pages' in p }}">Sale pages</a>
   {% if not STORE %}<a href="{{ url_for('admin_credits') }}" class="{{ 'on' if '/admin/credits' in p }}">Credits</a>{% endif %}
   <a href="{{ url_for('admin_orders') }}" class="{{ 'on' if '/admin/orders' in p }}">Orders</a>
-  {% if STORE %}<a href="{{ url_for('admin_money') }}" class="{{ 'on' if '/admin/money' in p }}">Money</a>{% else %}
+  {% if SHELF %}<a href="{{ url_for('shelf_home') }}" class="{{ 'on' if '/admin/shelf' in p }}">Shelf</a>
+  <a href="{{ url_for('shelf_kits') }}" class="{{ 'on' if '/admin/kits' in p }}">Kits &amp; pricing</a>{% endif %}
+  {% if HOSTED %}<a href="{{ url_for('admin_money') }}" class="{{ 'on' if '/admin/money' in p }}">Money</a>{% elif not STORE %}
   <a href="{{ url_for('admin_passes') }}" class="{{ 'on' if '/admin/passes' in p }}">Passes &amp; codes</a>
   <a href="{{ url_for('admin_scan') }}" class="{{ 'on' if '/admin/scan' in p }}">Scan</a>{% endif %}
   <a href="{{ url_for('admin_emails') }}" class="{{ 'on' if '/admin/emails' in p }}">Emails</a>
-  {% if not STORE %}<a href="{{ url_for('admin_sales_tax') }}" class="{{ 'on' if '/admin/reports' in p }}">Sales tax</a>{% endif %}
+  {% if not HOSTED %}<a href="{{ url_for('admin_sales_tax') }}" class="{{ 'on' if '/admin/reports' in p }}">Sales tax</a>{% endif %}
   <a href="{{ url_for('admin_settings') }}" class="{{ 'on' if '/admin/settings' in p }}">Settings</a>
   <a href="{{ url_for('home') }}">Customer view ↗</a>
 </nav>

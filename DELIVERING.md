@@ -63,3 +63,19 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   mollie@gooseberrybridge.com). Reply-to is the customer. Sent once per order (`"alert"` in the order's `mailed` list).
 - The heading and note above the preorder cards are settings too (`chooseHeading`, `chooseNote`).
 - Built in the Nov 14 "Mollie's bakery / farm apps" chat on top of published build 19766d7, with nothing pending.
+
+
+## Threaded Pastures and the Shelf (Dec 24, 2026)
+- Built in a separate chat (not the code-owning one) on top of published build 0d2f3eb, with nothing pending. Plan and status:
+  claude/threaded-pastures.md in the project.
+- Kelly's shop is an entry in `playdates/farm_stores.py` with three switches. `"seller": "own"`: she is the seller (her own Stripe keys
+  `THREADEDPASTURES_STRIPE_SECRET_KEY` / `_WEBHOOK_SECRET`, her own Sales tax page, no Money page, not on the farm's Sales tax tab).
+  In shop/__init__.py that's `own` / `hosted`; in templates `OWN` / `HOSTED`. Use `HOSTED`, not `STORE`, for anything that's true only
+  because the farm takes the cards. `"shelf": True` and `"soon_page": True` are explained in the entry.
+- The Shelf is `shop/shelf.py` (its own templates in `shop/templates/shelf/`, `shop/static/shelf.css` and `shelf.js`). It's registered at
+  the end of `create_app` only where the switch is on; the farm shop and Charlotte's Threads don't get its tables or pages.
+  Whole numbers only: cents, and ten-thousandths of a yard. Every change to the shelf goes through `put` / `take` / `set_cost`, which write
+  a line in `shelf_moves`; the check proves counts and costs equal the sum of their history.
+- `tests/shelf_test.py` (also on Postgres). Publish runs it. New auto-numbered tables must be added to `ID_TABLES` in dbcompat.py.
+- The practice fabrics' pictures were drawn by a script (not photos of real fabric): `shop/static/shelf-samples/`.
+

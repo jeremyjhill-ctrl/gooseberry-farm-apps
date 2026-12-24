@@ -10,6 +10,8 @@ Who does what:
 - The friend manages products, shipping prices and orders, and ships from home.
 - The Money page keeps a running total of what the farm owes the friend: items + shipping, minus Stripe's fee.
 
+A shop can instead sell for itself ("seller": "own"; Threaded Pastures): see its entry below.
+
 To add another friend: add an entry to STORES, plus its web address (a CNAME at the DNS host and a Custom Domain in
 Render). The key is used in the database name and the login checkbox: small letters only, and never change it.
 """
@@ -30,6 +32,27 @@ STORES = [
         "logo": "stores/charlottesthreads-logo.png", "email_logo": "stores/charlottesthreads-email.png",
         "instagram": "https://www.instagram.com/charlottesthreads90/",  # what customers see for questions and custom orders
         "email": "emilyguske@gmail.com",  # new orders and customers' replies (she can change it in Settings)
+    },
+    {
+        # Kelly's quilt shop (Dec 24, 2026). A separate site to shoppers, on the same code. Unlike Charlotte's Threads:
+        # - "seller": "own": Kelly is the seller. Cards go to HER Stripe account (THREADEDPASTURES_STRIPE_SECRET_KEY and
+        #   THREADEDPASTURES_STRIPE_WEBHOOK_SECRET in Render), she has her own Sales tax page, and none of her sales show
+        #   on the farm's Sales tax tab or a Money page. Until her keys are set, the shop can't be opened to customers.
+        # - "shelf": True: the Shelf (materials, recipes, costing and pricing; shop/shelf.py).
+        # - "soon_page": True: while hidden, visitors see her name and "opening soon" with a sign-in link.
+        "key": "threadedpastures",
+        "name": "Threaded Pastures",
+        "owner": "Kelly",
+        "hosts": ["threadedpastures.com", "www.threadedpastures.com", "demo.threadedpastures.com"],
+        "seller": "own", "shelf": True, "soon_page": True,
+        "emails_per_day": 15,  # her own share of Resend's free 100 a day (the farm has 40, Charlotte's Threads 20)
+        "colors": {"main": "#3E6B58", "dark": "#2A4A3D", "tint": "#E6EFE9", "ground": "#FAF8F2",
+                   "ink": "#1F2A25", "muted": "#56635C", "pale": "#D9E9DF", "note": "#3A4A42"},
+        "intro": "Quilt kits, finished quilts and fabric by the yard.",
+        "logo": "stores/threadedpastures-logo.png", "email_logo": "stores/threadedpastures-email.png",
+        "instagram": "",  # none yet: the "message me on Instagram" line is left off
+        "place": "Rogersville, Missouri",
+        "email": "",  # Kelly's address goes in her Settings (new orders and customers' replies)
     },
 ]
 

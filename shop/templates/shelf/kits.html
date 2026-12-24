@@ -1,0 +1,22 @@
+{% extends "shelf/base.html" %}
+{% from "shelf/_bits.html" import cost_tag %}
+{% block title %}Kits &amp; pricing{% endblock %}
+{% macro keep(ch, k) %}{% if not ch.price %}<span class="muted">no price</span>{% elif k.state == 'unknown' %}<span class="muted">—</span>{% elif k.state == 'none' %}{{ usd(ch.price - ch.fees) }}<div class="muted">after fees</div>{% else %}<b class="{{ 'minus' if ch.keeps < 0 }}">{{ usd(ch.keeps) }}</b><div class="muted">{{ ch.margin }}% of {{ usd(ch.price) }}</div>{% endif %}{% endmacro %}
+{% block shelf %}
+<div class="row between"><h1>Kits &amp; pricing</h1>
+  <div class="row"><a class="btn ghost" href="{{ url_for('shelf_settings') }}">Fees and labor</a><a class="btn" href="{{ url_for('admin_product', kind='item') }}">+ New product</a></div></div>
+<p class="muted" style="margin:0">What each thing costs to make, and what you keep when it sells on Etsy or on your own site. Tap one to set up its recipe.</p>
+<section class="card" style="gap:0">
+  <div class="kitrow head"><span class="name">Product</span><span class="n">Costs to make</span><span class="n">Etsy: you keep</span><span class="n">Your site: you keep</span></div>
+  {% for p in items %}{% set k = p.cost %}
+  <a class="kitrow" href="{{ url_for('shelf_kit', pid=p.id) }}">
+    <span class="name"><b>{{ p.name }}</b>
+      <div class="muted">{% if k.recipe.lines %}{{ k.recipe.lines|length }} in the recipe{% if k.yards %} · {{ yards(k.yards) }} yd of fabric{% endif %}{% elif k.state == 'none' %}No recipe yet{% else %}No recipe: cost typed in{% endif %}</div></span>
+    <span class="n">{% if k.state == 'unknown' %}{{ cost_tag('unknown') }}{% elif k.state == 'none' %}<span class="muted">—</span>{% else %}<b>{{ usd(k.cents) }}</b>{% if k.state == 'estimated' %}<div>{{ cost_tag('estimated') }}</div>{% endif %}{% endif %}</span>
+    <span class="n">{{ keep(p.etsy, k) }}</span>
+    <span class="n">{{ keep(p.site, k) }}</span>
+  </a>
+  {% else %}<p class="muted" style="margin:0">No products yet. Add a kit or a finished quilt as a product, then come back here to give it a recipe.</p>{% endfor %}
+</section>
+<p class="muted" style="margin:0">Fees: Etsy {{ c.shelf_etsy_pct }}% + {{ usd(c.shelf_etsy_fixed) }} a sale; your site {{ c.shelf_site_pct }}% + {{ usd(c.shelf_site_fixed) }} a sale. {{ 'Your time is counted at ' ~ usd(c.shelf_labor_rate) ~ ' an hour.' if c.shelf_labor_on else 'Your time isn’t counted as a cost.' }} <a href="{{ url_for('shelf_settings') }}">Change</a></p>
+{% endblock %}

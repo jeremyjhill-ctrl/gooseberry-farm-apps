@@ -9,9 +9,9 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
 {% if STORE %}<link rel="icon" href="{{ url_for('static', filename='stores/' ~ STORE.key ~ '.svg') }}" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Lora:wght@500;600&display=swap" rel="stylesheet">
-<style>:root{--green:{{ STORE.colors.main }};--green-dk:{{ STORE.colors.dark }};--tint:{{ STORE.colors.tint }};--ground:{{ STORE.colors.ground }};--ink:#2A1F24;--muted:#665860}
-h1,h2,h3,.brand b,.stat b,.product .ph,.credit .left{font-family:Lora,Georgia,serif}.product .ph{color:{{ STORE.colors.main }}}.brand small{color:#F0D9E0}
-.adminbar{background:{{ STORE.colors.dark }}}.adminbar a{color:#F0D9E0}.note{color:#4A3A41}
+<style>:root{--green:{{ STORE.colors.main }};--green-dk:{{ STORE.colors.dark }};--tint:{{ STORE.colors.tint }};--ground:{{ STORE.colors.ground }};--ink:{{ STORE.colors.ink or '#2A1F24' }};--muted:{{ STORE.colors.muted or '#665860' }}}
+h1,h2,h3,.brand b,.stat b,.product .ph,.credit .left{font-family:Lora,Georgia,serif}.product .ph{color:{{ STORE.colors.main }}}.brand small{color:{{ STORE.colors.pale or '#F0D9E0' }}}
+.adminbar{background:{{ STORE.colors.dark }}}.adminbar a{color:{{ STORE.colors.pale or '#F0D9E0' }}}.note{color:{{ STORE.colors.note or '#4A3A41' }}}
 .storehead{align-items:center;text-align:center;background:#fff;border:1px solid var(--line)}.storehead img{width:400px;max-width:90%;height:auto}
 .storefoot{border-top:1px solid var(--line);margin-top:10px;padding:22px 20px 34px;text-align:center;font-size:14px;color:var(--muted)}.storefoot p{margin:4px 0}</style>
 {% else %}<link rel="icon" href="/favicon.ico?v=1" sizes="32x32"><link rel="icon" href="/icon.svg?v=1" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
@@ -30,8 +30,8 @@ h1,h2,h3,.brand b,.stat b,.product .ph,.credit .left{font-family:Lora,Georgia,se
   {% block body %}{% endblock %}
 </main>
 {% if STORE and '/admin' not in request.path %}<footer class="storefoot noprint">
-  <p>Questions, or want something custom made? <a href="{{ STORE.instagram }}" target="_blank" rel="noopener">Message {{ STORE.owner }} on Instagram</a></p>
-  <p>Payments are handled by Gooseberry Bridge Farm, so that's the name you'll see on your card statement.</p>
+  {% if STORE.instagram %}<p>Questions, or want something custom made? <a href="{{ STORE.instagram }}" target="_blank" rel="noopener">Message {{ STORE.owner }} on Instagram</a></p>{% endif %}
+  {% if HOSTED %}<p>Payments are handled by Gooseberry Bridge Farm, so that's the name you'll see on your card statement.</p>{% else %}<p>{{ SS.shop_name }}{{ ' · ' ~ STORE.place if STORE.place }}</p>{% endif %}
 </footer>{% endif %}
 {{ build_footer() }}
 <script src="{{ url_for('static', filename='once.js') }}"></script>
