@@ -253,13 +253,80 @@ check("the Shelf's tables are only in her database", has_table("shelf_materials"
 check("Emily still has her Money page, Kelly's switch didn't touch it", emily.get("/admin/money").status_code == 200 and "Money" in text(emily.get("/admin")))
 check("Emily's shop still says the farm takes payments", "Payments are handled by Gooseberry Bridge Farm" in text(emily.get("/")))
 
+# ---------------------------------------------------------------- practice time: sample things, start over, and ending it for good
+jrow = q("SELECT * FROM farm_users WHERE email='jeremy@example.com'", store="")[0]
+jer.post("/account/logins", dict({"action": "save", "id": str(jrow["id"])}, **{"can_" + k: "1" for k in ("playdates", "shop", "bakery", "logins", KEY, EMILY)}))
+JK = "/" + KEY  # Jeremy uses her shop at the farm's address
+check("Jeremy can open her back room once his own box is ticked", jer.get(JK + "/admin/shelf").status_code == 200)
+check("the back room says it's practice time", "Practice time: nothing here is real yet" in text(kelly.get("/admin/shelf")) and "Practice time" in text(kelly.get("/admin")))
+pt = text(kelly.get("/admin/practice"))
+check("Kelly's practice page: sample things and start over, but not ending it", "Fill the shop with sample things" in pt and "Start over" in pt and "End practice time" not in pt, pt[:400])
+check("Jeremy's has End practice time too", "End practice time" in text(jer.get(JK + "/admin/practice")))
+check("no other shop has practice time", emily.get("/admin/practice").status_code == 404 and jer.get("/shop/admin/practice").status_code == 404
+      and emily.post("/admin/practice/start-over", {"sure": "1"}).status_code == 404 and jer.post("/shop/admin/practice/start-over", {"sure": "1"}).status_code == 404
+      and "Practice time" not in text(emily.get("/admin")) and "Practice time" not in text(jer.get("/shop/admin")))
+check("a shopper can't reach any of it", all("login" in loc(guest.post(path, {"sure": "1"})) for path in ("/admin/practice/samples", "/admin/practice/start-over", "/admin/practice/end")))
+emily.post("/admin/products/new?kind=item", {"name": "Emily's hat", "price": "30", "can_ship": "1"})
+kelly.post("/admin/settings/shipping", {"shipping_flat": "9", "ship_extra_item": "2", "free_ship_over": ""})
+kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "45", "shelf_labor_rate": "15"})
+r = kelly.post("/admin/practice/samples")
+check("sample things fill the shelf and the shop", len(q("SELECT id FROM shelf_materials")) == 10 and len(q("SELECT id FROM shop_products")) == 4 and loc(r).endswith("/admin/shelf"))
+kelly.post("/admin/practice/samples")
+check("...only once", len(q("SELECT id FROM shelf_materials")) == 10 and len(q("SELECT id FROM shop_products")) == 4)
+front = text(kelly.get("/"))
+check("the front page shows them sorted: kits, quilts, crochet", all(w in front for w in ("Quilt kits", "Pasture Patchwork Quilt Kit $99", "Finished quilts", "Nine-Patch Baby Quilt $145",
+                                                                                         "Crochet Made by Amanda.", "Crochet Dishcloths, set of 3 $16")), front[:700])
+sk = q("SELECT id FROM shop_products WHERE name='Pasture Patchwork Quilt Kit'")[0]["id"]
+t = text(kelly.get("/admin/kits/{}".format(sk)))
+check("a sample kit has a recipe, a true cost and what she keeps", "True cost of a kit $56.16" in t and "You keep $32.98 $39.67" in t and "There's fabric for 2 more. Buttercream dots runs out first." in t, t[t.find("True cost"):][:700])
+check("the samples have their pictures", all(kelly.get("/photos/" + m["thumb"]).status_code == 200 for m in q("SELECT thumb FROM shelf_materials WHERE thumb <> ''"))
+      and all(kelly.get("/photos/" + p["photo"]).status_code == 200 for p in q("SELECT photo FROM shop_products")) and len(q("SELECT id FROM shelf_materials WHERE thumb <> ''")) == 7)
+check("shoppers still can't see any of it", "Opening soon" in body(guest.get("/")) and "Pasture Patchwork" not in body(guest.get("/")))
+kelly.post("/cart/add", {"product_id": str(sk), "qty": "1"})
+r = kelly.post("/checkout", {"name": "Kelly Practice", "email": "kelly@example.com", "phone": "4175550100", "how": "ship", "agree": "on",
+                             "ship_line1": "1 Main", "ship_city": "Rogersville", "ship_state": "MO", "ship_zip": "65742"})
+pcode = loc(r).rstrip("/").split("/")[-1]
+kelly.post("/pay/" + pcode, {"card": "4242 4242 4242 4242"})
+check("a pretend order with the practice card goes through, marked as a test", q("SELECT status, test FROM shop_orders WHERE code=?", pcode) == [{"status": "paid", "test": 1}])
+kelly.post("/admin/visibility", {"which": "shop", "hidden": "0"})
+check("the shop can't be opened to customers during practice time", "Opening soon" in body(guest.get("/")) and "can't open to customers during practice time" in text(kelly.get("/admin")))
+kelly.post("/admin/practice/start-over")
+check("Start over does nothing until the box is ticked", len(q("SELECT id FROM shelf_materials")) == 10 and "Tick the box first" in text(kelly.get("/admin/practice")))
+run("INSERT INTO shop_orders(code, status, test, total) VALUES ('REALONE1', 'paid', 0, 10)")
+kelly.post("/admin/practice/start-over", {"sure": "1"})
+check("nothing is ever cleared while there's a real paid order", len(q("SELECT id FROM shelf_materials")) == 10 and "real paid order" in text(kelly.get("/admin/practice")))
+jer.post(JK + "/admin/practice/end", {"sure": "1", "keep": "0"})
+check("...and practice time can't be ended with a clearing either", len(q("SELECT id FROM shelf_materials")) == 10 and not q("SELECT 1 AS x FROM shop_settings WHERE key='practice_over'"))
+run("DELETE FROM shop_orders WHERE code='REALONE1'")
+users_before = len(q("SELECT id FROM farm_users", store=""))
+kelly.post("/admin/practice/start-over", {"sure": "1"})
+left = {tbl: len(q("SELECT * FROM " + tbl)) for tbl in ("shelf_materials", "shelf_stock", "shelf_pieces", "shelf_moves", "shelf_purchases", "shelf_recipes", "shelf_recipe_lines",
+                                                         "shop_products", "shop_orders", "shop_order_lines", "outbox", "shop_visits")}
+check("Start over clears every fabric, kit, product and pretend order", not any(left.values()), left)
+sset = {x["key"]: json.loads(x["value"]) for x in q("SELECT * FROM shop_settings")}
+check("...and keeps her shipping prices, fees and sign-ins", sset["shipping_flat"] == 9.0 and sset["shelf_target"] == "45" and kelly.get("/admin/shelf").status_code == 200
+      and amanda.get("/admin/shelf").status_code == 200 and len(q("SELECT id FROM farm_users", store="")) == users_before)
+check("...and touches nobody else's shop", [p["name"] for p in q("SELECT name FROM shop_products", store=EMILY)] == ["Emily's hat"] and emily.get("/admin").status_code == 200)
+check("the samples can be put back in after starting over", kelly.post("/admin/practice/samples").status_code == 302 and len(q("SELECT id FROM shelf_materials")) == 10)
+check("Kelly can't end practice time", kelly.post("/admin/practice/end", {"sure": "1"}).status_code == 403 and not q("SELECT 1 AS x FROM shop_settings WHERE key='practice_over'"))
+jer.post(JK + "/admin/practice/end", {"keep": "0"})
+check("Jeremy has to tick the box to end it", not q("SELECT 1 AS x FROM shop_settings WHERE key='practice_over'") and len(q("SELECT id FROM shelf_materials")) == 10)
+jer.post(JK + "/admin/practice/end", {"sure": "1", "keep": "0"})
+check("ending practice time with a clean start clears the shop", not q("SELECT id FROM shelf_materials") and not q("SELECT id FROM shop_products"))
+check("...and practice time is gone for good: no page, no buttons, no note", kelly.get("/admin/practice").status_code == 404 and jer.get(JK + "/admin/practice").status_code == 404
+      and kelly.post("/admin/practice/samples").status_code == 404 and kelly.post("/admin/practice/start-over", {"sure": "1"}).status_code == 404
+      and jer.post(JK + "/admin/practice/end", {"sure": "1"}).status_code == 404 and "Practice time" not in text(kelly.get("/admin/shelf")) and "Practice time" not in text(kelly.get("/admin")))
+run("DELETE FROM shop_settings WHERE key='practice_over'")  # (the rest of this check is done with practice time still on, as it will be at first)
+kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "50", "shelf_labor_rate": "15"})
+kelly.get("/admin")
+
 # ---------------------------------------------------------------- opening stock: the phone screen
 page = body(kelly.get("/admin/shelf/add"))
 check("the phone screen asks for a photo, name, yards and cost", all(w in page for w in ("Add a photo", 'name="name"', 'name="qty"', "What did it cost?", "Save and add the next one")))
 check("the photo can be taken now or picked from the phone's pictures (the camera isn't forced)", 'type="file" accept="image/*"' in page and "capture" not in page
       and "capture" not in body(kelly.get("/admin/shelf/add")))
 check("an empty shelf offers a first fabric, and no made-up ones", "Nothing on the shelf yet" in text(kelly.get("/admin/shelf")) and "Add your first fabric" in text(kelly.get("/admin/shelf"))
-      and "practice" not in text(kelly.get("/admin/shelf")).lower())
+      and not q("SELECT id FROM shelf_materials") and not q("SELECT id FROM shop_products"))
 r = kelly.post("/admin/shelf/add", {"name": "Blue floral", "kind": "fabric", "qty": "3 1/2", "cost": "known", "cost_each": "6.50", "color": "Blue",
                                     "designer": "Ruth Hollis", "collection": "Meadow Lane", "vendor": "Quilt Barn", "spot": "Shelf B2"})
 blue = mid_of("Blue floral")
@@ -578,7 +645,7 @@ check("a fabric's page shows its history", "Bought: 2 bolts of 15 yd for $195.00
 s_page = text(kelly.get("/admin/settings"))
 check("the farm's Stripe key isn't hers: card payments say not set up", "Card payments Not set up yet" in s_page and "THREADEDPASTURES_STRIPE_SECRET_KEY" in s_page, s_page[:600])
 kelly.post("/admin/visibility", {"which": "shop", "hidden": "0"})
-check("the shop can't be opened while it would only take the practice card", "Opening soon" in body(guest.get("/")) and "can't open to customers yet" in text(kelly.get("/admin")))
+check("the shop still can't be opened during practice time", "Opening soon" in body(guest.get("/")) and "during practice time" in text(kelly.get("/admin")))
 check("sales tax is the farm's rate (same place), hers to file", "6.475%" in s_page and "yours to file" in s_page and "The farm files it" not in s_page, s_page[-700:])
 kelly.post("/cart/add", {"product_id": str(kit), "qty": "1"})
 r = kelly.post("/checkout", {"name": "Kelly Test", "email": "kelly@example.com", "phone": "4175550100", "how": "ship", "agree": "on",
@@ -594,7 +661,7 @@ period = o["paid_at"][:7]
 mine = text(kelly.get("/admin/reports/sales-tax?period=" + period))
 check("her own Sales tax page has the sale", "Threaded Pastures orders" in mine and "$95" in mine and "1 order" in mine, mine[:700])
 farms = text(jer.get("/shop/admin/reports/sales-tax?period=" + period))
-check("the farm's Sales tax tab does NOT", "Threaded Pastures" not in farms and "$95" not in farms and "0 orders" in farms, farms[:700])
+check("the farm's Sales tax tab does NOT", "Threaded Pastures" not in farms.split("Download spreadsheet")[1] and "$95" not in farms and "0 orders" in farms, farms[:700])
 csv_mine = body(kelly.get("/admin/reports/sales-tax.csv?period=" + period))
 check("her spreadsheet names her shop, not the farm's", "Threaded Pastures" in csv_mine and "Farm shop" not in csv_mine and "Kelly Test" in csv_mine)
 check("the farm's spreadsheet doesn't have it", "Kelly Test" not in body(jer.get("/shop/admin/reports/sales-tax.csv?period=" + period)))
@@ -642,7 +709,15 @@ check("with her keys: card payments show her own Stripe in test mode", "Card pay
 check("her shop still isn't on the farm's list of shops it sells for", [a.extensions["farm_shop"]["key"] for a in farm2.extensions["farm_shop"]["stores"]] == [])
 k2.post("/admin/visibility", {"which": "shop", "hidden": "0"})
 buyer = Person(HOST, hers)
-check("now the shop can open", "Test kit" in text(buyer.get("/")))
+check("even with her keys in, the shop can't open during practice time", "Opening soon" in body(buyer.get("/")))
+n_before = (len(q("SELECT id FROM shelf_materials")), len(q("SELECT id FROM shop_products")), len(q("SELECT id FROM shop_orders")))
+jer.post(JK + "/admin/practice/end", {"sure": "1", "keep": "1"})
+check("Jeremy ends practice time keeping what's there", q("SELECT value FROM shop_settings WHERE key='practice_over'")[0]["value"] == "true"
+      and (len(q("SELECT id FROM shelf_materials")), len(q("SELECT id FROM shop_products")), len(q("SELECT id FROM shop_orders"))) == n_before and n_before[0] > 5)
+kelly.post("/admin/visibility", {"which": "shop", "hidden": "0"})
+check("without her Stripe keys the shop still can't open (it would only take the practice card)", "Opening soon" in body(guest.get("/")) and "card payments aren't set up" in text(kelly.get("/admin")))
+k2.post("/admin/visibility", {"which": "shop", "hidden": "0"})
+check("with practice over and her keys in, the shop can open", "Test kit" in text(buyer.get("/")))
 buyer.post("/cart/add", {"product_id": str(kit), "qty": "1"})
 r = buyer.post("/checkout", {"name": "Pat Buyer", "email": "pat@example.com", "phone": "4175550100", "how": "ship", "agree": "on",
                              "ship_line1": "1 Main", "ship_city": "Tulsa", "ship_state": "OK", "ship_zip": "74101"})

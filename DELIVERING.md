@@ -83,4 +83,7 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   "Back room" is drawn only when `is_admin()`; shoppers never get the link. The hills and star pictures were drawn once from the demo's art.
   The farm shop's and Charlotte's Threads' pages were compared before and after (30 pages, identical).
 - Her words, not ours: "Costs you", "You keep", "Fabric shelf", "Make kits", "Sold one on Etsy", "a guess" (Estimated), "no cost yet" (Unknown).
+- **Practice time** (`"practice": True`, `shop/practice.py`, pictures and list in `shop/static/practice/`): sample things and "Start over" in her
+  shop until someone from the farm ends it for good (`practice_over` in her shop_settings). While it's on the shop can't be opened to customers.
+  Nothing is cleared while a real paid order exists. A new table that holds things people enter must be added to `CLEARED` in practice.py.
 

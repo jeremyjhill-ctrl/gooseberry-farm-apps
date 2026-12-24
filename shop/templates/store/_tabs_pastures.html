@@ -9,4 +9,5 @@
   <a href="{{ url_for('admin_orders') }}"{% if e == 'admin_orders' %} aria-current="page"{% endif %}>Sales</a>
   <a href="{{ url_for('admin_home') }}"{% if e in more %} aria-current="page"{% endif %}>More</a>
 </nav>
+{% if PRACTICE() %}<p class="note noprint" style="margin:0">Practice time: nothing here is real yet, so press anything. <a href="{{ url_for('practice_home') }}">Sample things, and starting over</a></p>{% endif %}
 {% endif %}

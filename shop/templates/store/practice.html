@@ -1,0 +1,37 @@
+{% extends "admin/base.html" %}
+{% block title %}Practice time{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block body %}
+<a href="{{ url_for('admin_home') }}" style="font-weight:700;text-decoration:none">‹ Back room</a>
+<h1>Practice time</h1>
+<p style="margin:0">Nothing here is real yet. Add fabric, make up kits, change prices and place pretend orders with the practice card (4242 4242 4242 4242). You can't break anything, and shoppers can't see any of it.</p>
+<p class="muted" style="margin:0">Here now: {{ n.fabrics }} on the fabric shelf, {{ n.products }} in the shop, {{ n.orders }} pretend order{{ '' if n.orders == 1 else 's' }}.</p>
+
+<section class="card">
+  <h2>Sample things</h2>
+  {% if samples_in %}<p style="margin:0">The sample fabrics, kits and finished things are in. “Start over” takes them out again.</p>
+  {% elif not SHELF %}<p style="margin:0">There are no samples for this shop.</p>
+  {% else %}<p style="margin:0">Put a handful of made-up fabrics, two kits, a finished quilt and a crochet set in, with drawn pictures, so there's something to press.</p>
+  <form method="post" action="{{ url_for('practice_samples') }}"><button class="btn big">Fill the shop with sample things</button></form>{% endif %}
+</section>
+
+<form method="post" action="{{ url_for('practice_start_over') }}" class="card">
+  <h2>Start over</h2>
+  <p style="margin:0">Clears every fabric, kit, product and pretend order, yours and the samples alike. Your sign-ins, selling fees and shipping prices stay as they are.</p>
+  {% if real %}<p class="warn" style="margin:0">There's a real paid order here, so nothing can be cleared.</p>{% else %}
+  <label class="inline"><input type="checkbox" name="sure" value="1"> <span><b>Yes, clear everything</b></span></label>
+  <button class="btn ghost" style="align-self:flex-start">Start over</button>{% endif %}
+</form>
+
+{% if farm_staff() %}
+<form method="post" action="{{ url_for('practice_end') }}" class="card">
+  <h2>End practice time <span class="tag">Jeremy only</span></h2>
+  <p style="margin:0">Do this once, when {{ STORE.owner }} is ready to put her real fabric in. This page goes away for good, so nothing she enters afterwards can ever be cleared from here. The shop can be opened to customers only after this, and after card payments are set up.</p>
+  <label class="inline"><input type="radio" name="keep" value="0" checked> <span>Clear everything first <span class="muted">(a clean start)</span></span></label>
+  <label class="inline"><input type="radio" name="keep" value="1"> <span>Keep what's here <span class="muted">(if real fabric has already been put in)</span></span></label>
+  <label class="inline"><input type="checkbox" name="sure" value="1"> <span><b>Yes, end practice time</b></span></label>
+  <button class="btn red ghost" style="align-self:flex-start">End practice time</button>
+  <div class="muted">Run Backup Farm Apps first if there's anything here worth keeping a copy of.</div>
+</form>
+{% endif %}
+{% endblock %}

@@ -1865,7 +1865,9 @@ def create_app(store=None, farm=None):
         f = request.form
         which = f.get("which")
         hide = f.get("hidden") == "1"
-        if which == "shop" and own and not hide and stripe_mode == "off":
+        if which == "shop" and not hide and app.extensions.get("practicing", lambda: False)():
+            flash("The shop can't open to customers during practice time. End practice time first (Back room > More > Practice time).")
+        elif which == "shop" and own and not hide and stripe_mode == "off":
             # Without her own Stripe keys the checkout is only the practice card, which anyone could "pay" with.
             flash("The shop can't open to customers yet: card payments aren't set up for it. It stays hidden for now.")
         elif which == "shop":
@@ -3065,6 +3067,11 @@ def create_app(store=None, farm=None):
         shelf.register(app, {"db": db, "rows": rows, "row": row, "now": now, "settings": settings, "save_setting": save_setting,
                              "admin_required": admin_required, "save_photo": save_photo, "staff_name": staff_name, "connect": connect,
                              "add_column": fp.add_column})
+    app.jinja_env.globals["PRACTICE"] = lambda: False
+    if store and store.get("practice"):  # practice time: sample things and "Start over", until someone from the farm ends it (shop/practice.py)
+        from . import practice
+        practice.register(app, {"db": db, "rows": rows, "row": row, "now": now, "settings": settings, "save_setting": save_setting,
+                                "admin_required": admin_required, "save_photo": save_photo, "farm_staff": farm_staff, "has_shelf": bool(store.get("shelf"))})
 
     # ------------------------------------------------------------ visitor counts (Nov 27, 2026)
     # Our own quiet counter: no outside script, no cookies. A "visitor" is one device on one farm day, kept only as a

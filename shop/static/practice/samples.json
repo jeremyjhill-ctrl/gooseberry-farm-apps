@@ -1,0 +1,283 @@
+{
+ "materials": [
+  {
+   "name": "Wheat solid",
+   "kind": "fabric",
+   "color": "Tan",
+   "collection": "Solids",
+   "vendor": "Fabric shop",
+   "spot": "Shelf B1",
+   "photo": "wheat.jpg",
+   "low": 30000,
+   "bought": [
+    {
+     "form": "yd",
+     "qty": 200000,
+     "total": 11000,
+     "detail": "1 bolt of 20 yd",
+     "how": "bolt",
+     "days_ago": 60,
+     "pieces": [
+      200000
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Meadow gingham",
+   "kind": "fabric",
+   "color": "Green",
+   "designer": "Ruth Hollis",
+   "collection": "Pasture Days",
+   "vendor": "Fabric shop",
+   "spot": "Shelf A1",
+   "photo": "gingham.jpg",
+   "low": 20000,
+   "bought": [
+    {
+     "form": "yd",
+     "qty": 150000,
+     "total": 9750,
+     "detail": "1 bolt of 15 yd",
+     "how": "bolt",
+     "days_ago": 40
+    }
+   ]
+  },
+  {
+   "name": "Buttercream dots",
+   "kind": "fabric",
+   "color": "Yellow",
+   "designer": "Ruth Hollis",
+   "collection": "Pasture Days",
+   "vendor": "Fabric shop",
+   "spot": "Shelf A1",
+   "photo": "dots.jpg",
+   "bought": [
+    {
+     "form": "yd",
+     "qty": 80000,
+     "total": 5800,
+     "detail": "8 yd",
+     "how": "yards",
+     "days_ago": 40
+    },
+    {
+     "form": "fq",
+     "qty": 12,
+     "total": 4200,
+     "detail": "12 fat quarters",
+     "how": "fq",
+     "days_ago": 12
+    }
+   ]
+  },
+  {
+   "name": "Prairie floral",
+   "kind": "fabric",
+   "color": "Blue",
+   "designer": "Ada Winter",
+   "collection": "Garden Gate",
+   "vendor": "Fabric shop",
+   "spot": "Shelf A2",
+   "photo": "floral.jpg",
+   "bought": [
+    {
+     "form": "yd",
+     "qty": 100000,
+     "total": 7250,
+     "detail": "10 yd",
+     "how": "yards",
+     "days_ago": 33
+    }
+   ]
+  },
+  {
+   "name": "Barn ticking",
+   "kind": "fabric",
+   "color": "Red",
+   "designer": "Ada Winter",
+   "collection": "Garden Gate",
+   "spot": "Bin 4",
+   "photo": "ticking.jpg",
+   "low": 50000,
+   "open": [
+    {
+     "form": "yd",
+     "qty": 45000,
+     "value": 2700,
+     "cost": "estimated"
+    }
+   ]
+  },
+  {
+   "name": "Sage leaves",
+   "kind": "fabric",
+   "color": "Green",
+   "spot": "Bin 4",
+   "photo": "leaves.jpg",
+   "open": [
+    {
+     "form": "yd",
+     "qty": 22500,
+     "cost": "unknown"
+    }
+   ]
+  },
+  {
+   "name": "Cream wide backing",
+   "kind": "fabric",
+   "color": "Cream",
+   "collection": "Backings",
+   "vendor": "Fabric shop",
+   "spot": "Shelf C",
+   "photo": "backing.jpg",
+   "bought": [
+    {
+     "form": "yd",
+     "qty": 120000,
+     "total": 15600,
+     "detail": "12 yd",
+     "how": "yards",
+     "days_ago": 25
+    }
+   ]
+  },
+  {
+   "name": "Batting, throw size",
+   "kind": "batting",
+   "spot": "Closet",
+   "vendor": "Fabric shop",
+   "bought": [
+    {
+     "form": "pc",
+     "qty": 6,
+     "total": 8400,
+     "detail": "6 pieces",
+     "how": "pieces",
+     "days_ago": 25
+    }
+   ]
+  },
+  {
+   "name": "Pattern sheet",
+   "kind": "pattern",
+   "spot": "Desk drawer",
+   "bought": [
+    {
+     "form": "pc",
+     "qty": 25,
+     "total": 3750,
+     "detail": "1 bundle of 25",
+     "how": "bundle",
+     "days_ago": 50
+    }
+   ]
+  },
+  {
+   "name": "Kit bag and label",
+   "kind": "packaging",
+   "spot": "Closet",
+   "low": 10,
+   "bought": [
+    {
+     "form": "pc",
+     "qty": 50,
+     "total": 7500,
+     "detail": "1 bundle of 50",
+     "how": "bundle",
+     "days_ago": 50
+    }
+   ]
+  }
+ ],
+ "products": [
+  {
+   "name": "Pasture Patchwork Quilt Kit",
+   "kind": "kit",
+   "photo": "kit.jpg",
+   "price": 99,
+   "description": "Fabric for a 50 x 62 inch patchwork throw top, with the pattern tucked in. (A sample, for practice.)",
+   "lines": [
+    {
+     "material": "Wheat solid",
+     "cut": "yd",
+     "qty": 32500
+    },
+    {
+     "material": "Meadow gingham",
+     "cut": "fq",
+     "qty": 6,
+     "source": "yd"
+    },
+    {
+     "material": "Buttercream dots",
+     "cut": "fq",
+     "qty": 6,
+     "source": "fq"
+    },
+    {
+     "material": "Prairie floral",
+     "cut": "yd",
+     "qty": 6250
+    },
+    {
+     "material": "Pattern sheet",
+     "cut": "pc",
+     "qty": 1
+    },
+    {
+     "material": "Kit bag and label",
+     "cut": "pc",
+     "qty": 1
+    }
+   ]
+  },
+  {
+   "name": "Flying Geese Table Runner Kit",
+   "kind": "kit",
+   "photo": "runner.jpg",
+   "price": 42,
+   "description": "Geese down the middle of the table in gingham and ticking. (A sample, for practice.)",
+   "lines": [
+    {
+     "material": "Wheat solid",
+     "cut": "yd",
+     "qty": 5000
+    },
+    {
+     "material": "Barn ticking",
+     "cut": "yd",
+     "qty": 7500
+    },
+    {
+     "material": "Meadow gingham",
+     "cut": "strip",
+     "qty": 4,
+     "width": 250
+    },
+    {
+     "material": "Kit bag and label",
+     "cut": "pc",
+     "qty": 1
+    }
+   ]
+  },
+  {
+   "name": "Nine-Patch Baby Quilt",
+   "kind": "quilt",
+   "photo": "quilt.jpg",
+   "price": 145,
+   "flat_cost": 4200,
+   "description": "Finished, washed and ready to wrap. (A sample, for practice.)"
+  },
+  {
+   "name": "Crochet Dishcloths, set of 3",
+   "kind": "crochet",
+   "photo": "dishcloths.jpg",
+   "price": 16,
+   "flat_cost": 350,
+   "description": "Cotton, and no two quite alike. (A sample, for practice.)"
+  }
+ ]
+}

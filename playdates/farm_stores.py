@@ -40,6 +40,8 @@ STORES = [
         #   on the farm's Sales tax tab or a Money page. Until her keys are set, the shop can't be opened to customers.
         # - "shelf": True: the Shelf (materials, recipes, costing and pricing; shop/shelf.py).
         # - "soon_page": True: while hidden, visitors see her name and "opening soon" with a sign-in link.
+        # - "practice": True: practice time (shop/practice.py). Sample things and "Start over" for trying the shop out, until someone
+        #   from the farm ends it for good. The shop can't open to customers while it's on.
         # - "theme": "pastures": her shop's own look (shop/static/stores/threadedpastures.css, templates/store/*_pastures.html):
         #   pine, barn red and gold, Young Serif and Nunito Sans, stitched buttons, the patchwork hills, and on a phone a bottom
         #   menu with a "Back room" that only Kelly and Amanda see. No other shop uses it.
@@ -47,7 +49,7 @@ STORES = [
         "name": "Threaded Pastures",
         "owner": "Kelly",
         "hosts": ["threadedpastures.com", "www.threadedpastures.com", "demo.threadedpastures.com"],
-        "seller": "own", "shelf": True, "soon_page": True, "theme": "pastures",
+        "seller": "own", "shelf": True, "soon_page": True, "theme": "pastures", "practice": True,
         "emails_per_day": 15,  # her own share of Resend's free 100 a day (the farm has 40, Charlotte's Threads 20)
         "colors": {"main": "#1F3B34", "dark": "#16302A", "tint": "#E3EBE5", "ground": "#F6F8F5",
                    "ink": "#22302C", "muted": "#55645F", "pale": "#DCE8E2", "note": "#22302C"},
