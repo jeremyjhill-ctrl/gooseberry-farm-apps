@@ -6,7 +6,8 @@
   {{ waiting }} email{{ 's' if waiting != 1 }} waiting or not sent. <u>See Emails</u></a>{% endif %}
 {% if THEME %}<nav class="card morelist" aria-label="More of the back room">
   {% if PRACTICE() %}<a href="{{ url_for('practice_home') }}">Practice time (sample things, start over)</a>{% endif %}
-  <a href="{{ url_for('admin_products') }}">What's in the shop (add or change items)</a>
+  {% if SHELF %}<a href="{{ url_for('shelf_sell_new') }}">Add something to sell</a>{% endif %}
+  <a href="{{ url_for('admin_products') }}">What's in the shop (change or hide items)</a>
   <a href="{{ url_for('admin_orders') }}">Orders</a>
   <a href="{{ url_for('admin_pages') }}">Sale pages</a>
   <a href="{{ url_for('admin_sales_tax') if not HOSTED else url_for('admin_money') }}">{{ 'Sales tax' if not HOSTED else 'Money' }}</a>
@@ -20,7 +21,7 @@
   {% if HOSTED %}<a class="stat" href="{{ url_for('admin_money') }}" style="text-decoration:none;color:inherit"><span class="muted">The farm owes {{ STORE.owner }}</span><b>{{ money(owed) }}</b></a>{% endif %}
   {% if SHELF %}<a class="stat" href="{{ url_for('shelf_home') }}" style="text-decoration:none;color:inherit"><span class="muted">On the shelf</span><b>{{ '{:,}'.format(shelf_count) }}</b><span class="muted">fabrics and supplies</span></a>{% endif %}
 </div>
-<div class="row">{% if SHELF %}<a class="btn" href="{{ url_for('shelf_add') }}">+ Add to the shelf</a>{% endif %}<a class="btn{{ ' ghost' if SHELF }}" href="{{ url_for('admin_product', kind='item') }}">+ New product</a><a class="btn ghost" href="{{ url_for('home') }}">See the shop</a></div>
+<div class="row">{% if SHELF %}<a class="btn" href="{{ url_for('shelf_add') }}">+ Add to the shelf</a><a class="btn" href="{{ url_for('shelf_sell_new') }}">+ Add something to sell</a>{% else %}<a class="btn" href="{{ url_for('admin_product', kind='item') }}">+ New product</a>{% endif %}<a class="btn ghost" href="{{ url_for('home') }}">See the shop</a></div>
 <section class="card">
   <div class="row between"><h2>Latest orders</h2><a href="{{ url_for('admin_orders') }}">All orders</a></div>
   {% for o in recent %}<div class="row between" style="border-top:1px solid #EEEFE8;padding-top:8px"><a href="{{ url_for('admin_order', code=o.code) }}"><b>{{ o.name }}</b></a><span class="muted">{{ (o.paid_at or '')[:16].replace('T', ' ') }} · {{ money(o.total) }}{% if not o.fulfilled_at %} · <span class="tag amber">To do</span>{% endif %}</span></div>

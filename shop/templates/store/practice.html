@@ -11,7 +11,7 @@
   <h2>Sample things</h2>
   {% if samples_in %}<p style="margin:0">The sample fabrics, kits and finished things are in. “Start over” takes them out again.</p>
   {% elif not SHELF %}<p style="margin:0">There are no samples for this shop.</p>
-  {% else %}<p style="margin:0">Put a handful of made-up fabrics, two kits, a finished quilt and a crochet set in, with drawn pictures, so there's something to press.</p>
+  {% else %}<p style="margin:0">Put a handful of made-up fabrics, two kits, a bundle, a finished quilt and a crochet set in, with drawn pictures, so there's something to press.</p>
   <form method="post" action="{{ url_for('practice_samples') }}"><button class="btn big">Fill the shop with sample things</button></form>{% endif %}
 </section>
 

@@ -48,6 +48,101 @@
     refresh(form);
   });
 
+  // ---- Bolt math. Yards and what was paid give the cost a yard (and a fat quarter) as she types, and her shop price
+  // beside it shows what she'd keep. The server works all of this out again exactly when the form is saved.
+  function money(t) {
+    t = (t || '').replace(/[$,\s]/g, '');
+    return /^(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : null;
+  }
+  function yardsOf(t) {  // 3.5, 3 1/2, 3½, 1/2 yd
+    t = (t || '').toLowerCase().trim();
+    if (t.charAt(0) === '-') return null;
+    var glyphs = {'⅛': '1/8', '¼': '1/4', '⅜': '3/8', '½': '1/2', '⅝': '5/8', '¾': '3/4', '⅞': '7/8', '⅓': '1/3', '⅔': '2/3'};
+    Object.keys(glyphs).forEach(function (g) { t = t.split(g).join(' ' + glyphs[g]); });
+    t = t.replace(/\s*(yards?|yds?\.?)$/, '').replace(/-/g, ' ').trim();
+    var m = /^(\d+(?:\.\d+)?|\.\d+)?\s*(?:(\d+)\s*\/\s*(\d+))?$/.exec(t);
+    if (!m || (m[1] === undefined && m[2] === undefined) || (m[3] !== undefined && +m[3] === 0)) return null;
+    return (m[1] ? parseFloat(m[1]) : 0) + (m[2] ? m[2] / m[3] : 0);
+  }
+  function usd(cents) {
+    var c = Math.round(Math.abs(cents));
+    return (cents < 0 ? '−' : '') + '$' + Math.floor(c / 100).toLocaleString('en-US') + '.' + ('0' + (c % 100)).slice(-2);
+  }
+  function val(form, name) {  // what's typed or chosen now. A box that's switched off (hidden) doesn't count.
+    var f = form.elements[name];
+    if (!f) return '';
+    if (f.length !== undefined && !f.tagName) {
+      var on = Array.prototype.filter.call(f, function (x) { return x.type === 'radio' ? x.checked : !x.disabled; })[0];
+      return on ? on.value : '';
+    }
+    return f.type === 'checkbox' ? (f.checked ? f.value : '') : f.value;
+  }
+  var PER = {yd: 'a yard', fq: 'a fat quarter', pc: 'each'};
+
+  function keeps(form, cost) {  // cost: cents for {yd, fq, pc}, null where it isn't known
+    var fee = parseFloat(form.dataset.feePct || '0') / 100;
+    form.querySelectorAll('[data-keep]').forEach(function (p) {
+      var way = p.dataset.keep, price = money(val(form, 'price_' + way)), c = cost[way];
+      p.textContent = '';
+      if (c === null || c === undefined) { if (price) p.textContent = 'No cost yet, so there’s no telling what you keep.'; return; }
+      if (!price) { p.textContent = 'Costs you ' + usd(c) + ' ' + PER[way] + '.'; return; }
+      var cents = Math.round(price * 100), kept = cents - Math.round(cents * fee) - Math.round(c);
+      p.textContent = 'Costs you ' + usd(c) + '. ';
+      var b = document.createElement('b'); b.className = kept < 0 ? 'bad' : 'good'; b.textContent = 'You keep ' + usd(kept) + ' ' + PER[way] + '.';
+      p.appendChild(b);
+    });
+  }
+
+  document.querySelectorAll('form[data-costmath]').forEach(function (form) {
+    var el = form.elements, line = form.querySelector('[data-costline]'), d = form.dataset;
+    var fixed = d.costYd !== undefined || d.costFq !== undefined || d.costPc !== undefined;  // the fabric's own page: the cost is already known
+    function num(x) { return x === undefined || x === '' ? null : parseFloat(x); }
+    function work(typed) {
+      if (fixed) { keeps(form, {yd: num(d.costYd), fq: num(d.costFq), pc: num(d.costPc)}); return; }
+      var unit = val(form, 'unit') || 'yd', state = val(form, 'cost'), per = null;
+      var qty = unit === 'yd' ? yardsOf(val(form, 'qty')) : money(val(form, 'qty'));
+      if (typed === 'cost_total' || typed === 'cost_each') el.cost_by.value = typed === 'cost_total' ? 'total' : 'each';
+      var total = money(el.cost_total.value), each = money(el.cost_each.value), by = el.cost_by.value || (el.cost_total.value ? 'total' : 'each');
+      if (state === 'known' || state === 'estimated') {
+        if (by === 'total' && total !== null && qty) {
+          per = total * 100 / qty;
+          if (typed) el.cost_each.value = (per / 100).toFixed(2);
+        } else if (by === 'each' && each !== null) {
+          per = each * 100;
+          if (typed && qty) el.cost_total.value = (each * qty).toFixed(2);
+        }
+      }
+      if (line) {
+        line.hidden = per === null;
+        if (per !== null) line.textContent = 'That’s ' + usd(per) + (unit === 'yd' ? ' a yard' : ' each') + (unit === 'yd' && d.canFq !== undefined ? ', or ' + usd(per / 4) + ' a fat quarter.' : '.');
+      }
+      keeps(form, {yd: unit === 'yd' ? per : null, fq: unit === 'yd' ? (per === null ? null : per / 4) : null, pc: unit === 'pc' ? per : null});
+    }
+    form.addEventListener('input', function (e) { work(e.target.name); });
+    form.addEventListener('change', function (e) { work(e.target.name); });
+    work('');
+  });
+
+  // The same sum on a purchase: "1 bolt of 15 yards for $97.50" is $6.50 a yard, or $1.63 a fat quarter.
+  document.querySelectorAll('form[data-buymath]').forEach(function (form) {
+    var line = form.querySelector('[data-costline]');
+    function work() {
+      var how = val(form, 'how'), total = money(val(form, 'total')), n = money(val(form, 'count')) || 1, per = null, words = '';
+      if (how === 'yards' || how === 'bolt') {
+        var yd = yardsOf(val(form, 'amount'));
+        if (yd && total !== null) { per = total * 100 / (yd * (how === 'bolt' ? n : 1)); words = usd(per) + ' a yard' + (form.dataset.canFq !== undefined ? ', or ' + usd(per / 4) + ' a fat quarter' : ''); }
+      } else {
+        var count = money(val(form, 'amount'));
+        if (count && total !== null) { per = total * 100 / (count * (how === 'bundle' ? n : 1)); words = usd(per) + (how === 'fq' || (how === 'bundle' && form.dataset.canFq !== undefined) ? ' a fat quarter' : ' each'); }
+      }
+      line.hidden = per === null;
+      line.textContent = per === null ? '' : 'That’s ' + words + '.';
+    }
+    form.addEventListener('input', work);
+    form.addEventListener('change', work);
+    work();
+  });
+
   // The fabric picker on a recipe: type a few letters, pick from the list.
   document.querySelectorAll('.finder').forEach(function (box) {
     var input = box.querySelector('input[type=text]'), list = box.querySelector('.found'), form = input.form, timer = null, seq = 0;

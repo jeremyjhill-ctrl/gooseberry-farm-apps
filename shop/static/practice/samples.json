@@ -21,7 +21,11 @@
       200000
      ]
     }
-   ]
+   ],
+   "shop": {
+    "price_yd": 899,
+    "sell_yd": 1
+   }
   },
   {
    "name": "Meadow gingham",
@@ -42,7 +46,13 @@
      "how": "bolt",
      "days_ago": 40
     }
-   ]
+   ],
+   "shop": {
+    "price_yd": 1250,
+    "sell_yd": 1,
+    "price_fq": 375,
+    "sell_fq": 1
+   }
   },
   {
    "name": "Buttercream dots",
@@ -70,7 +80,13 @@
      "how": "fq",
      "days_ago": 12
     }
-   ]
+   ],
+   "shop": {
+    "price_yd": 1250,
+    "sell_yd": 1,
+    "price_fq": 375,
+    "sell_fq": 1
+   }
   },
   {
    "name": "Prairie floral",
@@ -90,7 +106,12 @@
      "how": "yards",
      "days_ago": 33
     }
-   ]
+   ],
+   "shop": {
+    "price_yd": 1300,
+    "sell_yd": 1,
+    "price_fq": 400
+   }
   },
   {
    "name": "Barn ticking",
@@ -144,17 +165,44 @@
    ]
   },
   {
-   "name": "Batting, throw size",
-   "kind": "batting",
-   "spot": "Closet",
+   "name": "Red barn panel",
+   "kind": "panel",
+   "unit": "pc",
+   "color": "Red",
+   "designer": "Ada Winter",
+   "collection": "Garden Gate",
    "vendor": "Fabric shop",
+   "spot": "Shelf A2",
+   "photo": "panel.jpg",
+   "shop": {
+    "price_pc": 1400,
+    "sell_pc": 1
+   },
    "bought": [
     {
      "form": "pc",
-     "qty": 6,
-     "total": 8400,
-     "detail": "6 pieces",
+     "qty": 8,
+     "total": 5600,
+     "detail": "8 pieces",
      "how": "pieces",
+     "days_ago": 33
+    }
+   ]
+  },
+  {
+   "name": "Cotton batting, 90 inch roll",
+   "kind": "batting",
+   "unit": "yd",
+   "spot": "Closet",
+   "vendor": "Fabric shop",
+   "low": 50000,
+   "bought": [
+    {
+     "form": "yd",
+     "qty": 300000,
+     "total": 13500,
+     "detail": "1 roll of 30 yd",
+     "how": "bolt",
      "days_ago": 25
     }
    ]
@@ -172,7 +220,10 @@
      "how": "bundle",
      "days_ago": 50
     }
-   ]
+   ],
+   "shop": {
+    "price_pc": 900
+   }
   },
   {
    "name": "Kit bag and label",
@@ -255,6 +306,32 @@
      "cut": "strip",
      "qty": 4,
      "width": 250
+    },
+    {
+     "material": "Kit bag and label",
+     "cut": "pc",
+     "qty": 1
+    }
+   ]
+  },
+  {
+   "name": "Pasture Days Fat Quarter Bundle",
+   "kind": "bundle",
+   "photo": "bundle.jpg",
+   "price": 24,
+   "description": "Six fat quarters that go together, tied with twine. (A sample, for practice.)",
+   "lines": [
+    {
+     "material": "Buttercream dots",
+     "cut": "fq",
+     "qty": 3,
+     "source": "fq"
+    },
+    {
+     "material": "Meadow gingham",
+     "cut": "fq",
+     "qty": 3,
+     "source": "yd"
     },
     {
      "material": "Kit bag and label",

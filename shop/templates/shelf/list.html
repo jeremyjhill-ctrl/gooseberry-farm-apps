@@ -8,7 +8,7 @@
   <p><b>{{ yards(t.yd) }}</b> {{ 'yard' if 0 < t.yd <= SHELF_UNIT else 'yards' }} of {{ t.fabrics }} fabric{{ '' if t.fabrics == 1 else 's' }}{% if t.fq %}, and {{ qty_text('fq', t.fq) }}{% endif %}</p>
   <p><b>{{ usd(t.value) }}</b> paid for what's here{% if t.unknown %}. <a href="{{ url_for('shelf_home', only='unknown') }}">{{ t.unknown }} with no cost yet</a>{% endif %}</p>
 </div>
-<a class="btn big" href="{{ url_for('shelf_add') }}">Add fabric</a>
+<a class="btn big" href="{{ url_for('shelf_add') }}">Add to the shelf</a>
 <form method="get" class="finds">
   <div class="row">
     <label style="flex:1 1 200px">Find <input type="text" name="q" value="{{ q }}" placeholder="Name, designer, collection, color or shelf spot" autocomplete="off"></label>
@@ -45,6 +45,7 @@
       {% if m.cost_words %}<p>{{ m.cost_words }}</p>{% endif %}
       {% if m.fq %}<p>Plus {{ qty_text('fq', m.fq) }}</p>{% endif %}
       {% if m.unit == 'yd' and m.pieces > 1 %}<p>Longest piece {{ yds_words(m.longest) }}</p>{% endif %}
+      {% if m.ways|selectattr('on')|list %}<p class="selling">In the shop: {% for w in m.ways if w.on %}{{ usd(w.price) }} {{ w.per }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
       {% if m.low %}<p class="low">Running low</p>{% endif %}</div>
     {% if m.unit == 'yd' %}<p class="yd"><b>{{ yards(m.base_qty) }}</b> {{ 'yard' if 0 < m.base_qty <= SHELF_UNIT else 'yards' }}</p>
     {% else %}<p class="yd"><b>{{ m.base_qty }}</b> {{ 'piece' if m.base_qty == 1 else 'pieces' }}</p>{% endif %}
@@ -61,8 +62,8 @@
 {% else %}
 <section class="panel">
   <h2>Nothing on the shelf yet</h2>
-  <p>This is where every fabric, batting, pattern and notion lives, with how much you have and what it cost you. Add them one at a time from your phone as you go along the shelves, or bring in a spreadsheet.</p>
-  <a class="btn big" href="{{ url_for('shelf_add') }}" style="margin-top:14px">Add your first fabric</a>
+  <p>This is where every fabric, panel, batting, pattern and notion lives, with how much you have and what it cost you. Add them one at a time from your phone as you go along the shelves, or bring in a spreadsheet.</p>
+  <a class="btn big" href="{{ url_for('shelf_add') }}" style="margin-top:14px">Add to the shelf</a>
   <p class="fine"><a href="{{ url_for('shelf_import') }}">Bring in a spreadsheet</a></p>
 </section>
 {% endif %}

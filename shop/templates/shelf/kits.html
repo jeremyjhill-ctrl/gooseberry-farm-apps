@@ -1,24 +1,31 @@
 {% extends "shelf/base.html" %}
+{# Everything she sells that isn't straight off the shelf: kits and bundles (made from the shelf, with a recipe), then the rest. #}
 {% from "shelf/_bits.html" import mini %}
-{% block title %}Kits{% endblock %}
+{% block title %}Kits and more{% endblock %}
 {% block wrapclass %}roomy{% endblock %}
-{% block shelf %}
-{% if kits %}
+{% macro made(items) %}
 <ul class="kitlist">
-  {% for p in kits %}{% set k = p.cost %}
+  {% for p in items %}{% set k = p.cost %}
   <li><a href="{{ url_for('shelf_kit', pid=p.id) }}">{{ mini(p) }}
-    <div><h3>{{ p.name }}</h3><p>{% if p.can_make %}Fabric for {{ p.can_make }}{{ '+' if p.can_make >= 50 }} more{% else %}Not enough on the shelf for another{% endif %}</p></div>
-    <dl><div><dt>Costs you</dt><dd>{% if k.state == 'unknown' %}<span class="bad">?</span>{% else %}{{ usd(k.cents) }}{% endif %}</dd></div>
+    <div><h3>{{ p.name }}</h3><p>{% if not k.recipe.lines %}No recipe yet. Tap to list what goes in one{% elif p.can_make %}Fabric for {{ p.can_make }}{{ '+' if p.can_make >= 50 }} more{% else %}Not enough on the shelf for another{% endif %}</p></div>
+    <dl><div><dt>Costs you</dt><dd>{% if k.state in ('unknown', 'none') %}<span class="bad">?</span>{% else %}{{ usd(k.cents) }}{% endif %}</dd></div>
       <div><dt>Sells for</dt><dd>{{ usd(p.price_cents) }}</dd></div>
-      <div><dt>You keep</dt><dd class="{{ 'bad' if k.state == 'unknown' or (p.site.keeps is not none and p.site.keeps < 0) else 'good' }}">{% if k.state == 'unknown' or p.site.keeps is none %}?{% else %}{{ usd(p.site.keeps) }}{% endif %}</dd></div></dl>
+      <div><dt>You keep</dt><dd class="{{ 'bad' if k.state in ('unknown', 'none') or (p.site.keeps is not none and p.site.keeps < 0) else 'good' }}">{% if k.state in ('unknown', 'none') or p.site.keeps is none %}?{% else %}{{ usd(p.site.keeps) }}{% endif %}</dd></div></dl>
     {% if k.state == 'unknown' %}<p style="grid-column:1/-1" class="bad">Can't say what you keep yet: no cost for {{ k.unknown|join(', ') }}.</p>
     {% elif k.state == 'estimated' %}<p style="grid-column:1/-1">Part of the cost is a guess: {{ k.estimated|join(', ') }}.</p>{% endif %}
   </a></li>
   {% endfor %}
 </ul>
-<p class="fine">“You keep” is for a sale on your own site, after materials and card fees. {{ 'Your time is counted too.' if c.shelf_labor_on else '' }}</p>
+{% endmacro %}
+{% block shelf %}
+<a class="btn big" href="{{ url_for('shelf_sell_new') }}">Add something to sell</a>
+<p class="fine" style="margin:0">A kit, a bundle, a finished quilt, crochet, stickers: anything that isn't a cut straight off the shelf.</p>
+{% if kits %}<h2>Quilt kits</h2>{{ made(kits) }}{% endif %}
+{% if bundles %}<h2>Bundles</h2>{{ made(bundles) }}{% endif %}
+{% if kits or bundles %}<p class="fine">“You keep” is for a sale on your own site, after materials and card fees. {{ 'Your time is counted too.' if c.shelf_labor_on else '' }}</p>
 {% else %}
-<section class="panel"><h2>No kits yet</h2><p>Add a kit to the shop as a product, then open it here and list the fabric that goes in one. The cost and what you keep work themselves out.</p></section>
+<section class="panel"><h2>No kits or bundles yet</h2><p>A kit or a bundle is made from the shelf. Add one, list the fabric that goes in it, and the cost and what you keep work themselves out.</p>
+  <div class="row" style="margin-top:12px"><a class="btn ghost" href="{{ url_for('shelf_sell_new', what='kit') }}">New kit</a><a class="btn ghost" href="{{ url_for('shelf_sell_new', what='bundle') }}">New bundle</a></div></section>
 {% endif %}
 {% if others %}
 <h2>Everything else</h2>
@@ -30,6 +37,5 @@
   {% endfor %}
 </ul>
 {% endif %}
-<a class="btn ghost" href="{{ url_for('admin_product', kind='item') }}">Add something new to the shop</a>
 <p class="fine"><a href="{{ url_for('shelf_settings') }}">Selling fees and your time</a></p>
 {% endblock %}

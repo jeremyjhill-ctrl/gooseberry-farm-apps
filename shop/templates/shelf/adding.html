@@ -1,0 +1,14 @@
+{% extends "shelf/base.html" %}
+{# The first step of adding to the shelf: say what it is, so the next screen asks only what fits. #}
+{% block title %}Add to the shelf{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block shelf %}
+<a class="crumb" href="{{ url_for('shelf_home') }}">‹ Fabric shelf</a>
+<div class="row between"><h1>What are you adding?</h1>{% if added %}<span class="tag in">{{ added }} added today</span>{% endif %}</div>
+<nav class="choices" aria-label="What are you adding?">
+  {% for kind, title, hint, heading in adding %}<a class="choice" href="{{ url_for('shelf_add', kind=kind) }}"><b>{{ title }}</b><span>{{ hint }}</span></a>
+  {% endfor %}
+</nav>
+<p class="fine" style="text-align:center">Something finished to sell, like a kit, a quilt or stickers? <a href="{{ url_for('shelf_sell_new') }}">Add something to sell</a></p>
+<p class="fine" style="text-align:center">A lot to add at once? <a href="{{ url_for('shelf_import') }}">Bring in a spreadsheet</a></p>
+{% endblock %}

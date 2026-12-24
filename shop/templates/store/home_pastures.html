@@ -7,17 +7,28 @@
   <h3>{{ p.name }}</h3><p>{{ money(p.price) }}</p>
 </a>
 {% endmacro %}
+{% macro fcard(m) %}
+<a class="product tcard" href="{{ url_for('shelf_fabric', mid=m.id) }}">
+  <div class="pic"><div class="ph">{% if m.photo %}<img src="{{ url_for('photo', name=m.photo) }}" alt="" loading="lazy" style="object-fit:cover">{% else %}<span>{{ (m.name or '?')[:1] }}</span>{% endif %}</div></div>
+  <h3>{{ m.name }}</h3><p>{{ m.prices }}</p>
+</a>
+{% endmacro %}
 {% block title %}{{ SS.intro }}{% endblock %}
 {% block wrapclass %}home{% endblock %}
 {% block body %}
 {% set groups = [('kits', 'Kits', 'Quilt kits', 'Cut, counted and ready to sew.', products|selectattr('shelf_kind', 'equalto', 'kit')|list),
+                 ('bundles', 'Bundles', 'Fabric bundles', 'Fabrics that go together.', products|selectattr('shelf_kind', 'equalto', 'bundle')|list),
                  ('quilts', 'Quilts', 'Finished quilts', 'One of each, already bound.', products|selectattr('shelf_kind', 'equalto', 'quilt')|list),
                  ('crochet', 'Crochet', 'Crochet', 'Made by Amanda.', products|selectattr('shelf_kind', 'equalto', 'crochet')|list),
-                 ('more', 'More', 'More from the shop', '', products|rejectattr('shelf_kind', 'in', ['kit', 'quilt', 'crochet'])|list)] %}
+                 ('more', 'More', 'More from the shop', '', products|rejectattr('shelf_kind', 'in', ['kit', 'bundle', 'quilt', 'crochet'])|list)] %}
 {% set shown = groups|selectattr(4)|list %}
+{# Straight off the shelf (fabrics is empty for shoppers until buying a cut is built: see shop/shelf.py). #}
+{% set fabrics = fabrics or [] %}
+{% set offshelf = [('fabric', 'Fabric', 'Fabric', 'By the yard and by the fat quarter.', fabrics|selectattr('kind', 'in', ['fabric', 'panel', 'batting'])|list),
+                   ('notions', 'Notions', 'Patterns and notions', '', fabrics|rejectattr('kind', 'in', ['fabric', 'panel', 'batting'])|list)]|selectattr(4)|list %}
 <div class="hero"><img src="{{ url_for('static', filename='stores/' ~ STORE.key ~ '-hills.svg') }}" alt="" width="1200" height="520">
   <div class="herotext"><h1>{{ SS.intro }}</h1></div></div>
-{% if shown|length > 1 %}<div class="jump">{% for id, short, title, line, items in shown %}<a href="#{{ id }}">{{ short }}</a>{% endfor %}</div>{% endif %}
+{% if (shown + offshelf)|length > 1 %}<div class="jump">{% for id, short, title, line, items in shown + offshelf %}<a href="#{{ id }}">{{ short }}</a>{% endfor %}</div>{% endif %}
 {% for pg in pages %}
 <section id="page-{{ pg.id }}"><div class="sechead"><h2>{{ pg.title }}</h2>{% if pg.intro %}<p>{{ pg.intro.split('\n\n')[0] }}</p>{% endif %}</div>
   <div class="tgrid">{% for p in pg.products[:6] %}{{ card(p) }}{% endfor %}</div>
@@ -26,6 +37,11 @@
 {% for id, short, title, line, items in shown %}
 <section id="{{ id }}"><div class="sechead"><h2>{{ title }}</h2>{% if line %}<p>{{ line }}</p>{% endif %}</div>
   <div class="tgrid{{ ' feat' if loop.first }}">{% for p in items %}{{ card(p) }}{% endfor %}</div></section>
+{% endfor %}
+{% for id, short, title, line, items in offshelf %}
+<section id="{{ id }}"><div class="sechead"><h2>{{ title }}</h2>{% if line %}<p>{{ line }}</p>{% endif %}</div>
+  {% if loop.first %}<p class="note" style="margin:0 0 14px">Only you and your helpers see what's off the shelf for now. Shoppers will once they can buy a cut.</p>{% endif %}
+  <div class="tgrid">{% for m in items %}{{ fcard(m) }}{% endfor %}</div></section>
 {% endfor %}
 {% if not pages and not products %}<section class="card"><p style="margin:0">Nothing's for sale just yet. Check back soon!</p></section>{% endif %}
 {% from "store/_about.html" import about_section %}{{ about_section(SS, STORE) }}

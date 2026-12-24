@@ -8,7 +8,8 @@ How it keeps count:
   (1/4 yd) and fat eighths (1/8 yd) are exact. Strips (count x width / 36) aren't a clean decimal, so they round UP.
 - Every change to the shelf is a line in shelf_moves (opened, bought, cut, cost set, taken back). shelf_stock is the
   running total of those lines, kept beside them so lists stay quick with 1,000 fabrics.
-- A fabric's yardage and its precut fat quarters are separate counts ("forms": yd, fq). Other things are pieces (pc).
+- A fabric's yardage and its precut fat quarters are separate counts ("forms": yd, fq). Other things are pieces (pc),
+  or yards too when they come off a roll (batting, lace): how a thing is measured is its own choice, not its type.
   Each form carries its own cost, because precuts cost more per yard than bolts. "Cut fat quarters" moves yards, and
   what they cost, into the fat-quarter count.
 - Yardage is kept as pieces (shelf_pieces), so the longest single piece is always known. A cut comes off the shortest
@@ -17,8 +18,11 @@ How it keeps count:
 
 The pages use the Threaded Pastures look and its plain words ("Costs you", "You keep", "Fabric shelf").
 
+A fabric (or panel, pattern...) can carry a shop price for each way it sells: a yard, a fat quarter, or each. Until a
+shopper can buy a cut (stage 3: holding yards at checkout, shipping), listed fabric shows in the shop to her and her helpers only.
+
 Still to come (see claude/threaded-pastures.md in the project): Make kits with undo, Sold one on Etsy, count corrections,
-spreadsheet downloads, and selling from this same count on the storefront.
+spreadsheet downloads, and a shopper buying fabric by the yard from this same count.
 """
 import csv
 import datetime as dt
@@ -32,11 +36,28 @@ from flask import Response, abort, flash, jsonify, redirect, render_template, re
 
 UNIT = 10000                 # one yard
 FQ, F8 = UNIT // 4, UNIT // 8  # a fat quarter and a fat eighth, as yardage
-KINDS = [("fabric", "Fabric"), ("batting", "Batting"), ("pattern", "Pattern"), ("notion", "Notion"), ("packaging", "Packaging")]
+KINDS = [("fabric", "Fabric"), ("panel", "Panel"), ("batting", "Batting"), ("pattern", "Pattern"), ("notion", "Notion"), ("packaging", "Packaging")]
 KIND_NAMES = dict(KINDS)
+# How each kind can be measured, the usual way first. Fabric is always yards. Panels, patterns and packaging are always
+# counted. Batting comes off a roll by the yard (or packaged, counted). Notions are counted (or by the yard: lace, binding).
+MEASURES = {"fabric": ("yd",), "panel": ("pc",), "batting": ("yd", "pc"), "pattern": ("pc",), "notion": ("pc", "yd"), "packaging": ("pc",)}
+# "What are you adding?": the button for each kind, and the heading on its screen.
+ADDING = [("fabric", "Fabric", "By the yard, off a bolt", "Add fabric"),
+          ("panel", "A panel", "A printed piece, counted one by one", "Add a panel"),
+          ("batting", "Batting", "Off a roll, or packaged", "Add batting"),
+          ("pattern", "A pattern", "Printed patterns you tuck into kits or sell", "Add a pattern"),
+          ("notion", "A notion", "Thread, buttons, zippers, lace", "Add a notion"),
+          ("packaging", "Packaging", "Bags, labels, boxes", "Add packaging")]
+SELL_WAYS = {"yd": "a yard", "fq": "a fat quarter", "pc": "each"}
 COSTS = [("known", "Known"), ("estimated", "Estimated"), ("unknown", "Unknown")]
 # What a product is, so the shop can sort it under Quilt kits, Finished quilts or Crochet.
-PRODUCT_KINDS = [("kit", "A quilt kit"), ("quilt", "A finished quilt"), ("crochet", "Crochet"), ("", "Something else")]
+PRODUCT_KINDS = [("kit", "A quilt kit"), ("bundle", "A fabric bundle"), ("quilt", "A finished quilt"), ("crochet", "Crochet"), ("", "Something else")]
+# "Add something to sell": the button for each, a line under it, and whether it's made from the shelf (has a recipe).
+SELLING = [("kit", "A quilt kit", "Fabric cut and counted for one quilt", True),
+           ("bundle", "A fabric bundle", "Fat quarters or cuts that go together", True),
+           ("quilt", "A finished quilt", "One of a kind, ready to wrap", False),
+           ("crochet", "Crochet", "Dishcloths, hats, blankets", False),
+           ("other", "Something else", "Stickers, patterns, anything", False)]
 RANK = {"known": 0, "estimated": 1, "unknown": 2}
 PER_PAGE = 50
 WORDS = ("color", "designer", "collection", "vendor", "spot")  # the words kept with a fabric, all searchable
@@ -62,8 +83,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS shelf_materials (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
-  kind TEXT NOT NULL DEFAULT 'fabric',   -- fabric | batting | pattern | notion | packaging
-  unit TEXT NOT NULL DEFAULT 'yd',       -- yd: fabric, in ten-thousandths of a yard. pc: everything else, by the piece
+  kind TEXT NOT NULL DEFAULT 'fabric',   -- fabric | panel | batting | pattern | notion | packaging
+  unit TEXT NOT NULL DEFAULT 'yd',       -- how it's measured. yd: ten-thousandths of a yard. pc: counted (see MEASURES)
   color TEXT DEFAULT '', designer TEXT DEFAULT '', collection TEXT DEFAULT '', vendor TEXT DEFAULT '', spot TEXT DEFAULT '',
   photo TEXT DEFAULT '', thumb TEXT DEFAULT '',
   low_at INTEGER,                        -- low-stock mark in the base unit (blank = none)
@@ -270,6 +291,29 @@ def per_unit(form):
 
 def worst(a, b):
     return a if RANK[a] >= RANK[b] else b
+
+
+def forms_of(m):
+    """The counts a material keeps: yardage (and precut fat quarters, for fabric), or pieces."""
+    if m["unit"] != "yd":
+        return ["pc"]
+    return ["yd", "fq"] if m["kind"] == "fabric" else ["yd"]
+
+
+def unit_for(kind, asked="", current=""):
+    """How a thing of this kind is measured: what was asked for if the kind allows it, else as it is now, else the usual."""
+    ways = MEASURES.get(kind, ("pc",))
+    return asked if asked in ways else (current if current in ways else ways[0])
+
+
+def sale(price, each, pct_text):
+    """Selling one yard (or fat quarter, or piece) on her own site: the card's percent comes off, then what it cost her.
+    The card's fixed charge is per order, not per yard, so it's left out here. each: exact cents, or None (unknown)."""
+    if not price:
+        return {"price": price, "fees": None, "keeps": None, "margin": None}
+    fees = half_up(price * pct(pct_text) / 100)
+    keeps = None if each is None else price - fees - half_up(each)
+    return {"price": price, "fees": fees, "keeps": keeps, "margin": None if keeps is None else "{:.0f}".format(float(Fraction(keeps * 100, price)))}
 
 
 # ---------------------------------------------------------------- the shelf itself (works on any connection)
@@ -535,10 +579,14 @@ def register(app, ctx):
     db, rows, row, now = ctx["db"], ctx["rows"], ctx["row"], ctx["now"]
     settings, save_setting, admin_required = ctx["settings"], ctx["save_setting"], ctx["admin_required"]
     save_photo, staff_name, connect = ctx["save_photo"], ctx["staff_name"], ctx["connect"]
+    is_admin = ctx["is_admin"]
 
     con = connect()
     con.executescript(SCHEMA)
-    ctx["add_column"](con, "shop_products", "shelf_kind", "TEXT DEFAULT ''")  # kit | quilt | crochet | '' (only in a shop with a Shelf)
+    ctx["add_column"](con, "shop_products", "shelf_kind", "TEXT DEFAULT ''")  # kit | bundle | quilt | crochet | '' (only in a shop with a Shelf)
+    for way in ("yd", "fq", "pc"):  # her price in the shop for a yard, a fat quarter, or each (cents), and whether it's listed that way
+        ctx["add_column"](con, "shelf_materials", "price_" + way, "INTEGER")
+        ctx["add_column"](con, "shelf_materials", "sell_" + way, "INTEGER DEFAULT 0")
     con.close()
 
     def conf():
@@ -566,16 +614,13 @@ def register(app, ctx):
             abort(404)
         return m
 
-    def forms_of(m):
-        return ["yd", "fq"] if m["unit"] == "yd" else ["pc"]
-
     def decorate(ms):
         """Adds what's on hand to a list of materials, in two queries however long the list is."""
         if not ms:
             return ms
         ids = [m["id"] for m in ms]
         marks = ",".join("?" * len(ids))
-        stock = {}
+        stock, c = {}, conf()
         for s in rows("SELECT * FROM shelf_stock WHERE material_id IN ({})".format(marks), *ids):
             stock.setdefault(s["material_id"], {})[s["form"]] = s
         longest, count = {}, {}
@@ -597,7 +642,24 @@ def register(app, ctx):
                                                          " (a guess)" if state == "estimated" else "") if each is not None
                                else ("Cost not known yet" if base["qty"] else ""))
             m["fq"] = (mine.get("fq") or {"qty": 0})["qty"]
+            m["ways"] = ways_of(m, mine, c)
         return ms
+
+    def ways_of(m, stock, c=None):
+        """Each way this can sell (a yard, a fat quarter, each): what it costs her, her price, and what she'd keep."""
+        c = c or conf()
+        out = []
+        for form in forms_of(m):
+            each, state = unit_cost(stock.get(form))
+            if form == "fq" and not (stock.get(form) or {"qty": 0})["qty"] and each is None:  # no precuts here: one cut from the bolt costs a quarter of a yard
+                per_yard, state = unit_cost(stock.get("yd"))
+                each = None if per_yard is None else per_yard * FQ
+            elif form == "yd" and each is not None:
+                each = each * UNIT
+            price = m.get("price_" + form)
+            out.append(dict(sale(price, each, c["shelf_site_pct"]), form=form, per=SELL_WAYS[form], on=bool(m.get("sell_" + form)) and bool(price),
+                            cost=None if each is None else half_up(each), state=state, have=(stock.get(form) or {"qty": 0})["qty"]))
+        return out
 
     def search_text(f):
         return " ".join((f.get(k) or "").strip().lower() for k in ("name",) + WORDS)
@@ -610,9 +672,25 @@ def register(app, ctx):
         """The fabric photo and its little list picture, both shrunk on her phone before they're sent."""
         return save_photo(request.form.get("photo_data", "")) or "", save_photo(request.form.get("thumb_data", "")) or ""
 
-    def kind_from_form(f):
+    def kind_from_form(f, current=""):
         kind = f.get("kind") if f.get("kind") in KIND_NAMES else "fabric"
-        return kind, ("yd" if kind == "fabric" else "pc")
+        return kind, unit_for(kind, f.get("unit", ""), current)
+
+    def prices_from_form(f, m, errors):
+        """Her shop price for each way this sells, and the on/off switch beside it. A switch needs a price."""
+        out = {}
+        for form in ("yd", "fq", "pc"):
+            price, on = None, False
+            if form in forms_of(m):
+                t = f.get("price_" + form, "").strip()
+                price = parse_money(t) if t else None
+                if t and not price:
+                    errors.append("The price {} should be an amount like 12.50.".format(SELL_WAYS[form]))
+                on = f.get("sell_" + form) == "1"
+                if on and not price and not (t and not price):
+                    errors.append("Type a price {} before switching it on in the shop.".format(SELL_WAYS[form]))
+            out["price_" + form], out["sell_" + form] = price, 1 if on and price else 0
+        return out
 
     def low_from_form(f, unit):
         t = f.get("low_at", "").strip()
@@ -632,7 +710,8 @@ def register(app, ctx):
         return state, cents or 0
 
     app.jinja_env.globals.update(yards=yards, usd=usd, qty_text=qty_text, per_unit=per_unit, KIND_NAMES=KIND_NAMES, SHELF_KINDS=KINDS,
-                                 SHELF_COSTS=COSTS, SHELF_UNIT=UNIT, half_up=half_up, waste_text=waste_text, yds_words=yds_words, PRODUCT_KINDS=PRODUCT_KINDS)
+                                 SHELF_COSTS=COSTS, SHELF_UNIT=UNIT, half_up=half_up, waste_text=waste_text, yds_words=yds_words, PRODUCT_KINDS=PRODUCT_KINDS,
+                                 SHELF_MEASURES=MEASURES, plain_money=lambda cents: "" if cents is None else "{}.{:02d}".format(cents // 100, cents % 100))
 
     # ---- the shelf list
     @app.get("/admin/shelf")
@@ -665,7 +744,7 @@ def register(app, ctx):
         ms = decorate(rows("SELECT m.*" + sql + " ORDER BY " + SORT_SQL[sort] + " LIMIT ? OFFSET ?", *(args + [PER_PAGE, (page - 1) * PER_PAGE])))
         t = row("""SELECT COALESCE(SUM(CASE WHEN s.cost <> 'unknown' THEN s.value ELSE 0 END), 0) AS value,
                           COALESCE(SUM(CASE WHEN s.cost = 'estimated' AND s.qty > 0 THEN 1 ELSE 0 END), 0) AS estimated,
-                          COALESCE(SUM(CASE WHEN s.form = 'yd' THEN s.qty ELSE 0 END), 0) AS yd,
+                          COALESCE(SUM(CASE WHEN s.form = 'yd' AND m.kind = 'fabric' THEN s.qty ELSE 0 END), 0) AS yd,
                           COALESCE(SUM(CASE WHEN s.form = 'fq' THEN s.qty ELSE 0 END), 0) AS fq
                    FROM shelf_stock s JOIN shelf_materials m ON m.id = s.material_id WHERE m.archived=0""")
         totals = dict(t, materials=row("SELECT COUNT(*) AS n FROM shelf_materials WHERE archived=0")["n"],
@@ -673,7 +752,7 @@ def register(app, ctx):
                                      WHERE m.archived=0 AND s.qty > 0 AND s.cost = 'unknown'""")["n"],
                       low=row("""SELECT COUNT(*) AS n FROM shelf_materials m {} WHERE m.archived=0 AND m.low_at IS NOT NULL
                                  AND COALESCE(s.qty, 0) <= m.low_at""".format(join))["n"],
-                      fabrics=row("SELECT COUNT(*) AS n FROM shelf_materials WHERE archived=0 AND unit='yd'")["n"])
+                      fabrics=row("SELECT COUNT(*) AS n FROM shelf_materials WHERE archived=0 AND kind='fabric'")["n"])
         look = {k: v for k, v in (("q", q), ("kind", kind), ("designer", designer), ("collection", collection), ("sort", sort if sort != "name" else "")) if v}
         return render_template("shelf/list.html", items=ms, q=q, kind=kind, only=only, page=page, pages=pages, found=found, t=totals, sort=sort,
                                designer=designer, collection=collection, designers=known("designer"), collections=known("collection"), sorts=SORTS, look=look)
@@ -687,57 +766,97 @@ def register(app, ctx):
             where.append("search LIKE ?")
             args.append("%" + word.replace("%", "").replace("_", " ") + "%")
         ms = rows("SELECT id, name, kind, unit, color, designer, collection, thumb FROM shelf_materials WHERE {} ORDER BY name LIMIT 12".format(" AND ".join(where)), *args)
-        return jsonify([{"id": m["id"], "name": m["name"], "unit": m["unit"], "kind": KIND_NAMES[m["kind"]],
+        return jsonify([{"id": m["id"], "name": m["name"], "unit": m["unit"] if m["unit"] == "pc" or m["kind"] == "fabric" else "len", "kind": KIND_NAMES[m["kind"]],
                          "more": " · ".join(x for x in (m["color"], m["designer"], m["collection"]) if x),
                          "thumb": url_for("photo", name=m["thumb"]) if m["thumb"] else ""} for m in ms])
 
-    # ---- opening stock: the quick phone screen
+    # ---- adding to the shelf: first "What are you adding?", then a quick phone screen that fits the answer
+    def cost_paid(f, unit, qty, errors):
+        """What she paid, typed either as the total for all of it or as the cost a yard (or each).
+        -> (known|estimated|unknown, cents for all of it, exact cents per base unit)."""
+        state = f.get("cost") if f.get("cost") in RANK else "unknown"
+        if state == "unknown":
+            return state, 0, Fraction(0)
+        one, per = (UNIT if unit == "yd" else 1), ("a yard" if unit == "yd" else "each")
+        total_text, each_text = f.get("cost_total", "").strip(), f.get("cost_each", "").strip()
+        if f.get("cost_by") == "each" and each_text:
+            total_text = ""  # she typed the cost a yard, and the total box was worked out for her
+        elif f.get("cost_by") == "total" and total_text:
+            each_text = ""
+        if total_text:
+            total = parse_money(total_text)
+            if total is None:
+                errors.append("What you paid should be an amount like 97.50.")
+            elif not qty:
+                errors.append("To use the total you paid, type how {} there {} too.".format("many yards" if unit == "yd" else "many", "are"))
+            else:
+                return state, total, Fraction(total, qty)
+            return state, 0, Fraction(0)
+        cents = parse_money(each_text)
+        if cents is None:
+            errors.append("Type what you paid for it, or what it cost {}. If you don't know, choose Don't know.".format(per))
+            return state, 0, Fraction(0)
+        return state, half_up(Fraction((qty or 0) * cents, one)), Fraction(cents, one)
+
     @app.route("/admin/shelf/add", methods=["GET", "POST"])
     @admin_required
     def shelf_add():
         sticky = session.get("shelf_sticky") or {}
         errors, f = [], request.form
+        asked = request.args.get("kind", "")
+        added = session.get("shelf_added") or ["", 0]
+        added = added[1] if added[0] == now().date().isoformat() else 0
+        if request.method == "GET" and asked not in KIND_NAMES:
+            return render_template("shelf/adding.html", adding=ADDING, added=added)
         if request.method == "POST":
             name = f.get("name", "").strip()[:120]
             kind, unit = kind_from_form(f)
+            m = {"kind": kind, "unit": unit}
             if not name:
                 errors.append("Give it a name, even a short one like “blue floral”.")
             qty = (parse_yards(f.get("qty", "")) if unit == "yd" else parse_count(f.get("qty", ""))) if f.get("qty", "").strip() else 0
             if qty is None:
                 errors.append("Yards can be typed like 3.5 or 3 1/2." if unit == "yd" else "How many should be a whole number.")
-            fqs = parse_count(f.get("fq", "")) if unit == "yd" and f.get("fq", "").strip() else 0
+            fqs = parse_count(f.get("fq", "")) if "fq" in forms_of(m) and f.get("fq", "").strip() else 0
             if fqs is None:
                 errors.append("Fat quarters should be a whole number.")
-            state, each = cost_from_form(f, unit, errors)
+            state, value, each = cost_paid(f, unit, qty or 0, errors)
             low, problem = low_from_form(f, unit)
             if problem:
                 errors.append(problem)
+            prices = prices_from_form(f, m, errors)
             if not errors:
                 photo, thumb = photo_from_form()
                 keep = {k: f.get(k, "").strip()[:80] for k in WORDS}
 
                 def work(con):
-                    cur = con.execute("""INSERT INTO shelf_materials(name, kind, unit, color, designer, collection, vendor, spot, photo, thumb, low_at, search, created_at)
-                                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    cur = con.execute("""INSERT INTO shelf_materials(name, kind, unit, color, designer, collection, vendor, spot, photo, thumb, low_at, search, created_at,
+                                                                     price_yd, sell_yd, price_fq, sell_fq, price_pc, sell_pc)
+                                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                                       (name, kind, unit, keep["color"], keep["designer"], keep["collection"], keep["vendor"], keep["spot"], photo, thumb, low,
-                                       search_text(dict(keep, name=name)), stamp()))
+                                       search_text(dict(keep, name=name)), stamp(), prices["price_yd"], prices["sell_yd"], prices["price_fq"], prices["sell_fq"],
+                                       prices["price_pc"], prices["sell_pc"]))
                     mid = cur.lastrowid
                     if qty:
-                        put(con, stamp(), staff_name(), "open", mid, unit, qty, half_up(Fraction(qty * each, UNIT if unit == "yd" else 1)), state,
-                            "Already on the shelf")
-                    if fqs:
-                        put(con, stamp(), staff_name(), "open", mid, "fq", fqs, half_up(Fraction(fqs * each, 4)), state, "Already on the shelf")
+                        put(con, stamp(), staff_name(), "open", mid, unit, qty, value, state, "Already on the shelf")
+                    if fqs:  # precut fat quarters beside the yardage: a quarter of what a yard cost
+                        put(con, stamp(), staff_name(), "open", mid, "fq", fqs, half_up(fqs * each * FQ), state, "Already on the shelf")
                     return mid
                 changing(work)
-                session["shelf_sticky"] = dict({k: v for k, v in keep.items() if k != "color"}, kind=kind, cost=state)  # designer, collection, vendor, spot
+                # Designer, collection, vendor and shelf spot stay for the next one. So does how this kind is measured.
+                session["shelf_sticky"] = dict({k: v for k, v in keep.items() if k != "color"}, cost=state,
+                                               units=dict(sticky.get("units") or {}, **{kind: unit}))
                 today, before = now().date().isoformat(), session.get("shelf_added") or ["", 0]
                 session["shelf_added"] = [today, (before[1] if before[0] == today else 0) + 1]
                 on = " · ".join(x for x in ((qty_text(unit, qty) if qty else ""), (qty_text("fq", fqs) if fqs else "")) if x)
                 flash("Saved: {}{}".format(name, " · " + on if on else ""))
-                return redirect(url_for("shelf_add"))
-        added = session.get("shelf_added") or ["", 0]
+                return redirect(url_for("shelf_add", kind=kind))
+        else:
+            kind = asked
+            unit = unit_for(kind, request.args.get("unit", ""), (sticky.get("units") or {}).get(kind, ""))
         return render_template("shelf/add.html", errors=errors, f=f if errors else {}, sticky=sticky, designers=known("designer"), collections=known("collection"),
-                               added=added[1] if added[0] == now().date().isoformat() else 0)
+                               added=added, kind=kind, unit=unit, heading=next(a[3] for a in ADDING if a[0] == kind), c=conf(),
+                               can_fq=kind == "fabric", choose_unit=len(MEASURES[kind]) > 1)
 
     # ---- one material
     @app.route("/admin/shelf/<int:mid>", methods=["GET", "POST"])
@@ -748,12 +867,15 @@ def register(app, ctx):
         if request.method == "POST":
             f = request.form
             name = f.get("name", "").strip()[:120]
-            kind, unit = kind_from_form(f)
+            kind, unit = kind_from_form(f, current=m["unit"])
             if not name:
                 errors.append("It needs a name.")
-            if unit != m["unit"] and row("SELECT 1 AS x FROM shelf_moves WHERE material_id=? LIMIT 1", mid):
-                errors.append("This one already has a count on the shelf, so it can't switch between fabric (yards) and pieces. "
-                              "Add it again as a new material instead.")
+            counted = row("SELECT 1 AS x FROM shelf_moves WHERE material_id=? LIMIT 1", mid)
+            if unit != m["unit"] and counted:
+                errors.append("This one already has a count on the shelf, so it can't switch between yards and pieces. "
+                              "Add it again as a new one instead.")
+            elif kind != "fabric" and stock_of(db(), mid, "fq")["qty"]:
+                errors.append("This one has precut fat quarters, so it stays a fabric.")
             low, problem = low_from_form(f, unit)
             if problem:
                 errors.append(problem)
@@ -768,12 +890,28 @@ def register(app, ctx):
                 return redirect(url_for("shelf_material", mid=mid))
         m = decorate([m])[0]
         return render_template("shelf/material.html", m=m, errors=errors, pieces=pieces_of(db(), mid)[::-1], designers=known("designer"), collections=known("collection"),
-                               stock={f: stock_of(db(), mid, f) for f in forms_of(m)}, unit_cost=unit_cost,
+                               stock={f: stock_of(db(), mid, f) for f in forms_of(m)}, unit_cost=unit_cost, c=conf(), is_fabric=m["kind"] == "fabric",
                                moves=rows("SELECT * FROM shelf_moves WHERE material_id=? ORDER BY id DESC LIMIT 40", mid),
                                purchases=rows("SELECT * FROM shelf_purchases WHERE material_id=? ORDER BY bought_on DESC, id DESC LIMIT 20", mid),
                                used_in=rows("""SELECT DISTINCT p.id, p.name FROM shelf_recipe_lines l JOIN shop_products p ON p.id = l.product_id
                                                WHERE l.material_id=? AND p.archived=0 ORDER BY p.name""", mid),
                                today=now().date().isoformat())
+
+    @app.post("/admin/shelf/<int:mid>/shop")
+    @admin_required
+    def shelf_material_shop(mid):
+        """Her price in the shop for a yard, a fat quarter, or each, and the switch for listing it that way."""
+        m = material_or_404(mid)
+        errors = []
+        prices = prices_from_form(request.form, m, errors)
+        if errors:
+            for e in errors:
+                flash(e)
+        else:
+            db().execute("UPDATE shelf_materials SET price_yd=?, sell_yd=?, price_fq=?, sell_fq=?, price_pc=?, sell_pc=? WHERE id=?",
+                         (prices["price_yd"], prices["sell_yd"], prices["price_fq"], prices["sell_fq"], prices["price_pc"], prices["sell_pc"], mid))
+            flash("Saved your shop prices.")
+        return redirect(url_for("shelf_material", mid=mid) + "#shop")
 
     @app.post("/admin/shelf/<int:mid>/remove")
     @admin_required
@@ -793,7 +931,7 @@ def register(app, ctx):
         m = material_or_404(mid)
         f, errors = request.form, []
         how = f.get("how", "")
-        allowed = ("yards", "bolt", "fq", "bundle") if m["unit"] == "yd" else ("pieces", "bundle")
+        allowed = (("yards", "bolt", "fq", "bundle") if m["kind"] == "fabric" else ("yards", "bolt")) if m["unit"] == "yd" else ("pieces", "bundle")
         if how not in allowed:
             errors.append("Choose how it came.")
         count = parse_count(f.get("count", "") or "1")
@@ -805,7 +943,8 @@ def register(app, ctx):
             size = parse_yards(f.get("amount", ""))
             if size and count:
                 qty, pieces = size * count, [size] * count
-                detail = "{} bolt{} of {} yd".format(count, "" if count == 1 else "s", yards(size))
+                roll = "bolt" if m["kind"] == "fabric" else "roll"
+                detail = "{} {}{} of {} yd".format(count, roll, "" if count == 1 else "s", yards(size))
         elif how in ("fq", "pieces"):
             form, qty = ("fq" if how == "fq" else "pc"), parse_count(f.get("amount", ""))
             detail = qty_text(form, qty or 0)
@@ -866,7 +1005,9 @@ def register(app, ctx):
         """Cut fat quarters: yards move into the fat-quarter count, and what they cost goes with them."""
         m = material_or_404(mid)
         n = parse_count(request.form.get("count", ""))
-        if m["unit"] != "yd" or not n:
+        if "fq" not in forms_of(m):
+            abort(404)
+        if not n:
             flash("How many fat quarters are you cutting?")
             return redirect(url_for("shelf_material", mid=mid) + "#cut")
         batch = secrets.token_hex(6)
@@ -908,7 +1049,7 @@ def register(app, ctx):
             flash("Type an estimated cost a yard, like 6.50.")
             return redirect(url_for("shelf_home", only="unknown"))
         todo = rows("""SELECT s.material_id, s.form FROM shelf_stock s JOIN shelf_materials m ON m.id = s.material_id
-                       WHERE m.archived=0 AND m.unit='yd' AND s.qty > 0 AND s.cost='unknown'""")
+                       WHERE m.archived=0 AND m.kind='fabric' AND s.qty > 0 AND s.cost='unknown'""")
 
         def work(con):
             for s in todo:
@@ -930,7 +1071,9 @@ def register(app, ctx):
                "Cost per yard or piece", "Cost is", "Low stock at"]
     EXAMPLES = [["(example) Blue floral", "Fabric", "Blue", "A designer", "Meadow Lane", "Fabric shop", "Shelf B2", "3 1/2", "4", "", "6.50", "Known", "1"],
                 ["(example) Old red print", "Fabric", "Red", "", "", "", "Bin 4", "2.25", "", "", "", "Unknown", ""],
-                ["(example) Quilt pattern", "Pattern", "", "", "", "", "", "", "", "10", "2.00", "Estimated", "3"]]
+                ["(example) Quilt pattern", "Pattern", "", "", "", "", "", "", "", "10", "2.00", "Estimated", "3"],
+                ["(example) Barn panel", "Panel", "", "A designer", "", "Fabric shop", "", "", "", "6", "7.00", "Known", ""],
+                ["(example) Cotton batting, roll", "Batting", "", "", "", "", "Closet", "30", "", "", "4.50", "Known", "5"]]
 
     @app.get("/admin/shelf/template.csv")
     @admin_required
@@ -968,7 +1111,7 @@ def register(app, ctx):
             if not kind:
                 problems.append("Row {}: Type “{}” should be one of {}.".format(n, r.get("Type"), ", ".join(v for _, v in KINDS)))
                 continue
-            unit = "yd" if kind == "fabric" else "pc"
+            unit = unit_for(kind, "yd" if r.get("Yards") and not r.get("Pieces") else ("pc" if r.get("Pieces") else ""))  # batting, lace: Yards or Pieces says which
             yd = parse_yards(r["Yards"]) if r.get("Yards") else 0
             fq = parse_count(r["Fat quarters"]) if r.get("Fat quarters") else 0
             pc = parse_count(r["Pieces"]) if r.get("Pieces") else 0
@@ -985,9 +1128,12 @@ def register(app, ctx):
             if state in ("known", "estimated") and each is None and "Cost per yard or piece" not in bad:
                 bad.append("Cost per yard or piece (or make Cost is Unknown)")
             if unit == "yd" and pc:
-                bad.append("Pieces (fabric is counted in Yards and Fat quarters)")
+                bad.append("Pieces (this one is in Yards)")
             if unit == "pc" and (yd or fq):
-                bad.append("Yards / Fat quarters (only fabric has those: use Pieces)")
+                bad.append("Yards / Fat quarters ({})".format("a {} is counted: use Pieces".format(KIND_NAMES[kind].lower()) if len(MEASURES[kind]) == 1
+                                                             else "give Yards or Pieces, not both"))
+            if fq and kind != "fabric" and unit == "yd":
+                bad.append("Fat quarters (only fabric has those)")
             if bad:
                 problems.append("Row {} ({}): check {}.".format(n, name, "; ".join(bad)))
                 continue
@@ -1053,8 +1199,80 @@ def register(app, ctx):
         items = [priced(p, c) for p in rows("SELECT * FROM shop_products WHERE archived=0 AND kind='item' ORDER BY sort, name, id")]
         for p in items:
             p["can_make"] = can_make(db(), p["id"], most=50)[0] if p["cost"]["recipe"]["lines"] else None
-        return render_template("shelf/kits.html", kits=[p for p in items if p["cost"]["recipe"]["lines"]],
-                               others=[p for p in items if not p["cost"]["recipe"]["lines"]], c=c)
+            # Made from the shelf: anything called a kit or a bundle (even before its recipe is in), or anything with a recipe.
+            p["made"] = "bundle" if p["shelf_kind"] == "bundle" else ("kit" if p["shelf_kind"] == "kit" or p["cost"]["recipe"]["lines"] else "")
+        return render_template("shelf/kits.html", kits=[p for p in items if p["made"] == "kit"], bundles=[p for p in items if p["made"] == "bundle"],
+                               others=[p for p in items if not p["made"]], c=c)
+
+    # ---- something new to sell: a kit, a bundle, a finished quilt, crochet, or anything else (stickers)
+    @app.route("/admin/sell/new", methods=["GET", "POST"])
+    @admin_required
+    def shelf_sell_new():
+        what = request.values.get("what", "")
+        chosen = next((x for x in SELLING if x[0] == what), None)
+        if not chosen:
+            if request.method == "POST":
+                abort(400)
+            return render_template("shelf/sell_new.html", selling=SELLING, chosen=None, errors=[], f={})
+        errors, f = [], request.form
+        if request.method == "POST":
+            name = f.get("name", "").strip()[:120]
+            if not name:
+                errors.append("Give it a name: it's what shoppers will see.")
+            price = parse_money(f.get("price", ""))
+            if not price:
+                errors.append("Type the price you'd sell it for, like 24.00. It can be changed any time.")
+            ready = None
+            if what != "quilt" and f.get("ready", "").strip():
+                ready = parse_count(f.get("ready", ""))
+                if ready is None:
+                    errors.append("How many you have should be a whole number, or leave it blank.")
+            flat = None
+            if not chosen[3] and f.get("flat_cost", "").strip():
+                flat = parse_money(f.get("flat_cost", ""))
+                if flat is None:
+                    errors.append("What one costs you should be an amount like 3.50, or leave it blank.")
+            if not errors:
+                photo = save_photo(f.get("photo_data", "")) or ""
+                one = 1 if what == "quilt" else 0
+
+                def work(con):
+                    last = con.execute("SELECT COALESCE(MAX(sort), 0) FROM shop_products").fetchone()[0]
+                    cur = con.execute("""INSERT INTO shop_products(kind, name, description, photo, price, hidden, fulfillment, taxable, sort, archived, created_at,
+                                                                   shelf_kind, one_of_a_kind, stock_limit, per_order_limit)
+                                         VALUES ('item', ?, ?, ?, ?, ?, 'both', 1, ?, 0, ?, ?, ?, ?, ?)""",
+                                      (name, f.get("description", "").strip()[:2000], photo, price / 100.0, 1 if f.get("hidden") == "1" else 0, int(last or 0) + 1,
+                                       stamp(), "" if what == "other" else what, one, 1 if one else ready, 1 if one else None))
+                    pid = cur.lastrowid
+                    save_recipe(con, pid, flat_cost=flat)
+                    return pid
+                pid = changing(work)
+                if chosen[3]:
+                    flash("Saved {}. Now list what goes in one, and the cost works itself out.".format(name))
+                    return redirect(url_for("shelf_kit", pid=pid) + "#add")
+                flash("Saved {}.{}".format(name, " It's hidden from shoppers for now." if f.get("hidden") == "1" else ""))
+                return redirect(url_for("shelf_kits"))
+        return render_template("shelf/sell_new.html", selling=SELLING, chosen=chosen, errors=errors, f=f if errors else {})
+
+    # ---- the shop's side: fabric (and panels, patterns...) with a price and its switch on
+    def listed():
+        """What's switched on to sell from the shelf, with the price for each way it sells."""
+        ms = rows("""SELECT * FROM shelf_materials WHERE archived=0 AND ((sell_yd=1 AND price_yd > 0) OR (sell_fq=1 AND price_fq > 0) OR (sell_pc=1 AND price_pc > 0))
+                     ORDER BY LOWER(name), id LIMIT 600""")
+        for m in decorate(ms):
+            m["ways"] = [w for w in m["ways"] if w["on"]]
+            m["prices"] = " · ".join("{} {}".format(usd(w["price"]), w["per"]) for w in m["ways"])
+        return ms
+
+    @app.get("/fabric/<int:mid>")
+    def shelf_fabric(mid):
+        """One listed fabric as a shopper will see it. Until buying a cut is built, only her and her helpers can open it."""
+        if not is_admin():
+            abort(404)
+        m = next((x for x in listed() if x["id"] == mid), None)
+        if not m:
+            abort(404)
+        return render_template("shelf/fabric.html", m=m)
 
     @app.post("/admin/kits/time")
     @admin_required
@@ -1135,7 +1353,8 @@ def register(app, ctx):
         elif m["unit"] == "pc":
             cut, qty = "pc", parse_count(f.get("count", ""))
             problem = "" if qty else "How many go in each one?"
-        elif cut == "yd":
+        elif cut == "yd" or m["kind"] != "fabric":  # batting or lace by the yard: only ever yards
+            cut = "yd"
             qty = parse_yards(f.get("yards", ""))
             if not qty:
                 problem = "How many yards? Eighths are fine: 3 1/4, 0.625, 5/8."
@@ -1197,4 +1416,4 @@ def register(app, ctx):
             return redirect(url_for("shelf_settings"))
         return render_template("shelf/settings.html", c=conf())
 
-    app.extensions["shelf"] = {"conf": conf, "priced": priced}
+    app.extensions["shelf"] = {"conf": conf, "priced": priced, "listed": listed}

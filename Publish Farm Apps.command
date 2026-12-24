@@ -139,6 +139,16 @@ fi
 
 echo
 echo "Delivery version: $NEW"
+# The newest backup on this Mac, so a missed "back up first" shows before going live. (Dec 24, 2026: an old copy of Backup Farm
+# Apps on the Desktop had failed quietly, and an update that changed the database was published without a backup.)
+LAST_BACKUP="$(ls -1 "$HERE/backups" 2>/dev/null | grep '^farm-apps-20' | sort | tail -1 || true)"
+if [ -z "$LAST_BACKUP" ]; then
+  echo "Newest backup: none on this Mac yet. If this update says \"back up first\", cancel, run Backup Farm Apps, then publish."
+elif [ "${LAST_BACKUP:10:10}" = "$(date +%Y-%m-%d)" ]; then
+  echo "Newest backup: today (${LAST_BACKUP:10})."
+else
+  echo "Newest backup: ${LAST_BACKUP:10:10}. That is NOT today. If this update says \"back up first\", cancel, run Backup Farm Apps, then publish."
+fi
 echo "Publishing restarts nothing you'll notice: the server swaps to the new version once it's ready."
 read -r -p "Publish [l]ive, or [c]ancel? " CHOICE
 case "$CHOICE" in

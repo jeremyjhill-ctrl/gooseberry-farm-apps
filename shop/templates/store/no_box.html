@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{# Someone signed in with a good password whose login doesn't have this shop's box ticked (see admin_login in shop/__init__.py). #}
+{% block title %}Not ticked for this shop yet{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block body %}
+<section class="card">
+  <h1>You're signed in, but not for this shop yet</h1>
+  <p style="margin:0">You're signed in as <b>{{ me.name }}</b>. That login doesn't have the <b>{{ STORE.name }}</b> box ticked, so it can't open {{ STORE.owner }}'s back room. Your password is fine.</p>
+  {% if logins_url %}<p style="margin:0">You manage logins, so you can tick it yourself: open Logins, tick “{{ STORE.name }}” on your own row, and save.</p>
+  <a class="btn" href="{{ logins_url }}" style="align-self:flex-start">Open Logins</a>
+  {% else %}<p style="margin:0">Ask whoever manages logins at Gooseberry Bridge Farm to tick it for you.</p>{% endif %}
+  <a href="{{ url_for('account_logout') }}">Sign in as someone else</a>
+</section>
+{% endblock %}

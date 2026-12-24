@@ -1,33 +1,61 @@
 {% extends "shelf/base.html" %}
-{% from "shelf/_bits.html" import cost_pills %}
-{% block title %}Add to the shelf{% endblock %}
+{# Adding one thing to the shelf, once she's said what it is (shelf/adding.html). Bolt math: yards and what she paid
+   show the cost a yard and a fat quarter as she types (shelf.js), with her shop price right beside it. #}
+{% from "shelf/_bits.html" import cost_pills, sell_row %}
+{% block title %}{{ heading }}{% endblock %}
 {% block wrapclass %}narrow{% endblock %}
 {% block shelf %}
-<a href="{{ url_for('shelf_home') }}" style="font-weight:700;text-decoration:none">‹ Shelf</a>
-<div class="row between"><h1>Add to the shelf</h1>{% if added %}<span class="tag in">{{ added }} added today</span>{% endif %}</div>
+<a class="crumb" href="{{ url_for('shelf_add') }}">‹ Add something different</a>
+<div class="row between"><h1>{{ heading }}</h1>{% if added %}<span class="tag in">{{ added }} added today</span>{% endif %}</div>
 {% for e in errors %}<div class="flash" style="border-color:var(--red)">{{ e }}</div>{% endfor %}
-{% set kind = f.kind or sticky.kind or 'fabric' %}
-<form method="post" class="card" data-shows autocomplete="off">
+{% set u = (f.unit if f.unit in SHELF_MEASURES[kind] else unit) %}
+{% set names = {'fabric': 'Blue floral', 'panel': 'Barn scene panel', 'batting': 'Cotton batting, 90 inch', 'pattern': 'Nine-patch pattern', 'notion': 'Cream thread', 'packaging': 'Kit bag'} %}
+<form method="post" action="{{ url_for('shelf_add', kind=kind) }}" class="card" data-shows data-costmath data-fee-pct="{{ c.shelf_site_pct }}"{{ ' data-can-fq' if can_fq }} autocomplete="off">
+  <input type="hidden" name="kind" value="{{ kind }}">
   <label class="camera"><input type="file" accept="image/*" data-shelf-photo="photo_data" data-shelf-thumb="thumb_data">
     <span>Add a photo</span><span class="again" hidden>Change the photo</span></label>
   <input type="hidden" name="photo_data" value="{{ f.photo_data or '' }}"><input type="hidden" name="thumb_data" value="{{ f.thumb_data or '' }}">
-  <label class="bigfield">Name <input type="text" name="name" value="{{ f.name or '' }}" required maxlength="120" placeholder="Blue floral"></label>
-  <label class="bigfield" data-show-for="kind:fabric">Yards <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="decimal" placeholder="3 1/2"></label>
-  <label class="bigfield" data-show-for="kind:batting pattern notion packaging">How many <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="numeric" placeholder="10"></label>
-  <div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">What did it cost?</b>
-    {{ cost_pills(f.cost or sticky.cost or 'unknown') }}</div>
-  <label class="bigfield" data-show-for="cost:known estimated"><span data-show-for="kind:fabric">Cost a yard</span><span data-show-for="kind:batting pattern notion packaging">Cost each</span>
-    <input type="text" name="cost_each" value="{{ f.cost_each or '' }}" inputmode="decimal" placeholder="6.50"></label>
-  <details {{ 'open' if kind != 'fabric' or f.fq or f.low_at }}><summary style="font-weight:700;cursor:pointer">More: designer, collection, color, where it is</summary>
+  <label class="bigfield">Name <input type="text" name="name" value="{{ f.name or '' }}" required maxlength="120" placeholder="{{ names[kind] }}"></label>
+  {% if choose_unit %}
+  <div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">How do you measure it?</b>
+    <div class="pills" role="radiogroup" aria-label="How do you measure it?">
+      <label><input type="radio" name="unit" value="yd" {{ 'checked' if u == 'yd' }}> By the yard</label>
+      <label><input type="radio" name="unit" value="pc" {{ 'checked' if u == 'pc' }}> Count them</label>
+    </div></div>
+  <label class="bigfield" data-show-for="unit:yd">Yards you have <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="decimal" placeholder="30"></label>
+  <label class="bigfield" data-show-for="unit:pc">How many you have <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="numeric" placeholder="10"></label>
+  {% else %}
+  <input type="hidden" name="unit" value="{{ u }}">
+  {% if u == 'yd' %}<label class="bigfield">Yards you have <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="decimal" placeholder="15"></label>
+  {% else %}<label class="bigfield">How many you have <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="numeric" placeholder="10"></label>{% endif %}
+  {% endif %}
+  <div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">What did you pay?</b>
+    {{ cost_pills(f.cost or sticky.cost or 'known') }}</div>
+  <div class="grid" style="grid-template-columns:1fr 1fr" data-show-for="cost:known estimated">
+    <label class="bigfield">For all of it <input type="text" name="cost_total" value="{{ f.cost_total or '' }}" inputmode="decimal" placeholder="97.50"></label>
+    <label class="bigfield">{% if choose_unit %}<span data-show-for="unit:yd">Or a yard</span><span data-show-for="unit:pc">Or each</span>{% else %}{{ 'Or a yard' if u == 'yd' else 'Or each' }}{% endif %}
+      <input type="text" name="cost_each" value="{{ f.cost_each or '' }}" inputmode="decimal" placeholder="6.50"></label>
+  </div>
+  <input type="hidden" name="cost_by" value="{{ f.cost_by or '' }}">
+  <p class="mathline" data-costline hidden></p>
+  {% if kind != 'packaging' %}
+  <div class="sellbox">
+    <b>In your shop</b>
+    {% if choose_unit %}<div data-show-for="unit:yd">{{ sell_row('yd', f) }}</div><div data-show-for="unit:pc">{{ sell_row('pc', f) }}</div>
+    {% elif u == 'yd' %}{{ sell_row('yd', f) }}{% if can_fq %}{{ sell_row('fq', f) }}{% endif %}
+    {% else %}{{ sell_row('pc', f) }}{% endif %}
+    <p class="fine" style="margin:0">Leave the price blank if it's only for your own kits. “You keep” is after what it cost you and the card's {{ c.shelf_site_pct }}%.</p>
+  </div>
+  {% endif %}
+  <details {{ 'open' if f.fq or f.low_at or f.color }}><summary style="font-weight:700;cursor:pointer">More: designer, collection, color, where it is</summary>
     <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
-      <label>Type <select name="kind">{% for k, label in SHELF_KINDS %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }}</option>{% endfor %}</select></label>
       <label>Color <input type="text" name="color" value="{{ f.color or '' }}" maxlength="80"></label>
       <label>Designer <input type="text" name="designer" value="{{ f.designer if f else (sticky.designer or '') }}" maxlength="80" list="designers"></label>
       <label>Collection <input type="text" name="collection" value="{{ f.collection if f else (sticky.collection or '') }}" maxlength="80" list="collections"></label>
       <datalist id="designers">{% for v in designers %}<option value="{{ v }}">{% endfor %}</datalist><datalist id="collections">{% for v in collections %}<option value="{{ v }}">{% endfor %}</datalist>
       <label>Vendor <input type="text" name="vendor" value="{{ f.vendor if f else (sticky.vendor or '') }}" maxlength="80"></label>
       <label>Shelf spot <input type="text" name="spot" value="{{ f.spot if f else (sticky.spot or '') }}" maxlength="80" placeholder="Shelf B2"></label>
-      <label data-show-for="kind:fabric">Precut fat quarters of it (besides the yardage) <input type="text" name="fq" value="{{ f.fq or '' }}" inputmode="numeric" placeholder="0"></label>
+      {% if can_fq %}<label>Precut fat quarters of it (besides the yardage) <input type="text" name="fq" value="{{ f.fq or '' }}" inputmode="numeric" placeholder="0"></label>{% endif %}
       <label>Tell me when it's down to <input type="text" name="low_at" value="{{ f.low_at or '' }}" inputmode="decimal" placeholder="leave blank for no mark"></label>
       <div class="muted">Designer, collection, vendor and shelf spot stay filled in for the next one, so a whole shelf goes quickly.</div>
     </div>

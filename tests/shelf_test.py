@@ -257,6 +257,20 @@ check("Emily's shop still says the farm takes payments", "Payments are handled b
 jrow = q("SELECT * FROM farm_users WHERE email='jeremy@example.com'", store="")[0]
 jer.post("/account/logins", dict({"action": "save", "id": str(jrow["id"])}, **{"can_" + k: "1" for k in ("playdates", "shop", "bakery", "logins", KEY, EMILY)}))
 JK = "/" + KEY  # Jeremy uses her shop at the farm's address
+# Signed in with a good password, but without her shop's box: a plain page says so (Jeremy's first try got the empty log-in form again).
+r = ef.get(JK + "/admin/login?next=" + JK + "/admin")
+check("a login without her shop's box is told so, not shown the log-in form again", r.status_code == 403 and "doesn't have the Threaded Pastures box ticked" in text(r)
+      and "signed in as Emily" in text(r) and "Your password is fine" in text(r) and "Ask whoever manages logins" in text(r) and 'name="password"' not in body(r), text(r)[:400])
+check("...and still can't see anything of hers", "Fabric shelf" not in text(r) and "/admin/shelf" not in body(r) and ef.get(JK + "/admin/shelf").status_code in (302, 303))
+run("UPDATE farm_users SET can_threadedpastures=0 WHERE email='jeremy@example.com'", store="")
+r = jer.get(JK + "/admin/login")
+check("someone who manages logins is pointed to Logins to tick it", r.status_code == 403 and "tick it yourself" in text(r) and "/account/logins" in body(r), text(r)[:400])
+run("UPDATE farm_users SET can_threadedpastures=1 WHERE email='jeremy@example.com'", store="")
+check("...and with the box ticked the back room opens", jer.get(JK + "/admin").status_code == 200)
+check("someone not signed in still gets the log-in form", "/account/login" in loc(Person(FARM).get(JK + "/admin/login")))
+check("Kelly herself never sees that page", kelly.get("/admin/login").status_code in (302, 303) and kelly.get("/admin").status_code == 200)
+r = kf.get("/" + EMILY + "/admin/login")
+check("Charlotte's Threads is unchanged: its log-in still hands over to the log-in form", r.status_code in (302, 303) and "/account/login" in loc(r), (r.status_code, loc(r)))
 check("Jeremy can open her back room once his own box is ticked", jer.get(JK + "/admin/shelf").status_code == 200)
 check("the back room says it's practice time", "Practice time: nothing here is real yet" in text(kelly.get("/admin/shelf")) and "Practice time" in text(kelly.get("/admin")))
 pt = text(kelly.get("/admin/practice"))
@@ -270,9 +284,9 @@ emily.post("/admin/products/new?kind=item", {"name": "Emily's hat", "price": "30
 kelly.post("/admin/settings/shipping", {"shipping_flat": "9", "ship_extra_item": "2", "free_ship_over": ""})
 kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "45", "shelf_labor_rate": "15"})
 r = kelly.post("/admin/practice/samples")
-check("sample things fill the shelf and the shop", len(q("SELECT id FROM shelf_materials")) == 10 and len(q("SELECT id FROM shop_products")) == 4 and loc(r).endswith("/admin/shelf"))
+check("sample things fill the shelf and the shop", len(q("SELECT id FROM shelf_materials")) == 11 and len(q("SELECT id FROM shop_products")) == 5 and loc(r).endswith("/admin/shelf"))
 kelly.post("/admin/practice/samples")
-check("...only once", len(q("SELECT id FROM shelf_materials")) == 10 and len(q("SELECT id FROM shop_products")) == 4)
+check("...only once", len(q("SELECT id FROM shelf_materials")) == 11 and len(q("SELECT id FROM shop_products")) == 5)
 front = text(kelly.get("/"))
 check("the front page shows them sorted: kits, quilts, crochet", all(w in front for w in ("Quilt kits", "Pasture Patchwork Quilt Kit $99", "Finished quilts", "Nine-Patch Baby Quilt $145",
                                                                                          "Crochet Made by Amanda.", "Crochet Dishcloths, set of 3 $16")), front[:700])
@@ -280,8 +294,22 @@ sk = q("SELECT id FROM shop_products WHERE name='Pasture Patchwork Quilt Kit'")[
 t = text(kelly.get("/admin/kits/{}".format(sk)))
 check("a sample kit has a recipe, a true cost and what she keeps", "True cost of a kit $56.16" in t and "You keep $32.98 $39.67" in t and "There's fabric for 2 more. Buttercream dots runs out first." in t, t[t.find("True cost"):][:700])
 check("the samples have their pictures", all(kelly.get("/photos/" + m["thumb"]).status_code == 200 for m in q("SELECT thumb FROM shelf_materials WHERE thumb <> ''"))
-      and all(kelly.get("/photos/" + p["photo"]).status_code == 200 for p in q("SELECT photo FROM shop_products")) and len(q("SELECT id FROM shelf_materials WHERE thumb <> ''")) == 7)
+      and all(kelly.get("/photos/" + p["photo"]).status_code == 200 for p in q("SELECT photo FROM shop_products")) and len(q("SELECT id FROM shelf_materials WHERE thumb <> ''")) == 8)
 check("shoppers still can't see any of it", "Opening soon" in body(guest.get("/")) and "Pasture Patchwork" not in body(guest.get("/")))
+check("the samples have a bundle, sorted under Fabric bundles and nowhere else", "Fabric bundles Fabrics that go together. Pasture Days Fat Quarter Bundle $24" in front
+      and front.count("Pasture Days Fat Quarter Bundle") == 1, front[:900])
+sb = q("SELECT id FROM shop_products WHERE name='Pasture Days Fat Quarter Bundle'")[0]["id"]
+t = text(kelly.get("/admin/kits/{}".format(sb)))
+check("a bundle is costed like a kit, in its own words", "What one bundle costs you" in t and "True cost of a bundle $16.88" in t and "Make bundles" in t and "The bundle" in t, t[:900])
+lt = text(kelly.get("/admin/kits"))
+check("the Kits page keeps kits and bundles apart", lt.index("Quilt kits") < lt.index("Pasture Patchwork Quilt Kit") < lt.index("Bundles") < lt.index("Pasture Days Fat Quarter Bundle")
+      < lt.index("Everything else") < lt.index("Nine-Patch Baby Quilt"), lt[:900])
+roll = q("SELECT * FROM shelf_materials WHERE name='Cotton batting, 90 inch roll'")[0]
+panel = q("SELECT * FROM shelf_materials WHERE name='Red barn panel'")[0]
+check("sample batting is on a roll, by the yard, and the panel is counted", roll["unit"] == "yd" and stock(roll["id"])["qty"] == 300000 and panel["unit"] == "pc" and stock(panel["id"], "pc")["qty"] == 8)
+check("signed in, she sees the fabric she's switched on, with its prices", all(w in front for w in ("By the yard and by the fat quarter.", "Meadow gingham $12.50 a yard · $3.75 a fat quarter",
+      "Red barn panel $14.00 each", "Wheat solid $8.99 a yard", "Only you and your helpers see what's off the shelf for now")), front[front.find("By the yard"):][:700])
+check("...a price that isn't switched on stays off the shop", "Prairie floral $13.00 a yard" in front and "$4.00 a fat quarter" not in front and "Pattern sheet" not in front and "Sage leaves" not in front)
 kelly.post("/cart/add", {"product_id": str(sk), "qty": "1"})
 r = kelly.post("/checkout", {"name": "Kelly Practice", "email": "kelly@example.com", "phone": "4175550100", "how": "ship", "agree": "on",
                              "ship_line1": "1 Main", "ship_city": "Rogersville", "ship_state": "MO", "ship_zip": "65742"})
@@ -291,12 +319,12 @@ check("a pretend order with the practice card goes through, marked as a test", q
 kelly.post("/admin/visibility", {"which": "shop", "hidden": "0"})
 check("the shop can't be opened to customers during practice time", "Opening soon" in body(guest.get("/")) and "can't open to customers during practice time" in text(kelly.get("/admin")))
 kelly.post("/admin/practice/start-over")
-check("Start over does nothing until the box is ticked", len(q("SELECT id FROM shelf_materials")) == 10 and "Tick the box first" in text(kelly.get("/admin/practice")))
+check("Start over does nothing until the box is ticked", len(q("SELECT id FROM shelf_materials")) == 11 and "Tick the box first" in text(kelly.get("/admin/practice")))
 run("INSERT INTO shop_orders(code, status, test, total) VALUES ('REALONE1', 'paid', 0, 10)")
 kelly.post("/admin/practice/start-over", {"sure": "1"})
-check("nothing is ever cleared while there's a real paid order", len(q("SELECT id FROM shelf_materials")) == 10 and "real paid order" in text(kelly.get("/admin/practice")))
+check("nothing is ever cleared while there's a real paid order", len(q("SELECT id FROM shelf_materials")) == 11 and "real paid order" in text(kelly.get("/admin/practice")))
 jer.post(JK + "/admin/practice/end", {"sure": "1", "keep": "0"})
-check("...and practice time can't be ended with a clearing either", len(q("SELECT id FROM shelf_materials")) == 10 and not q("SELECT 1 AS x FROM shop_settings WHERE key='practice_over'"))
+check("...and practice time can't be ended with a clearing either", len(q("SELECT id FROM shelf_materials")) == 11 and not q("SELECT 1 AS x FROM shop_settings WHERE key='practice_over'"))
 run("DELETE FROM shop_orders WHERE code='REALONE1'")
 users_before = len(q("SELECT id FROM farm_users", store=""))
 kelly.post("/admin/practice/start-over", {"sure": "1"})
@@ -307,10 +335,10 @@ sset = {x["key"]: json.loads(x["value"]) for x in q("SELECT * FROM shop_settings
 check("...and keeps her shipping prices, fees and sign-ins", sset["shipping_flat"] == 9.0 and sset["shelf_target"] == "45" and kelly.get("/admin/shelf").status_code == 200
       and amanda.get("/admin/shelf").status_code == 200 and len(q("SELECT id FROM farm_users", store="")) == users_before)
 check("...and touches nobody else's shop", [p["name"] for p in q("SELECT name FROM shop_products", store=EMILY)] == ["Emily's hat"] and emily.get("/admin").status_code == 200)
-check("the samples can be put back in after starting over", kelly.post("/admin/practice/samples").status_code == 302 and len(q("SELECT id FROM shelf_materials")) == 10)
+check("the samples can be put back in after starting over", kelly.post("/admin/practice/samples").status_code == 302 and len(q("SELECT id FROM shelf_materials")) == 11)
 check("Kelly can't end practice time", kelly.post("/admin/practice/end", {"sure": "1"}).status_code == 403 and not q("SELECT 1 AS x FROM shop_settings WHERE key='practice_over'"))
 jer.post(JK + "/admin/practice/end", {"keep": "0"})
-check("Jeremy has to tick the box to end it", not q("SELECT 1 AS x FROM shop_settings WHERE key='practice_over'") and len(q("SELECT id FROM shelf_materials")) == 10)
+check("Jeremy has to tick the box to end it", not q("SELECT 1 AS x FROM shop_settings WHERE key='practice_over'") and len(q("SELECT id FROM shelf_materials")) == 11)
 jer.post(JK + "/admin/practice/end", {"sure": "1", "keep": "0"})
 check("ending practice time with a clean start clears the shop", not q("SELECT id FROM shelf_materials") and not q("SELECT id FROM shop_products"))
 check("...and practice time is gone for good: no page, no buttons, no note", kelly.get("/admin/practice").status_code == 404 and jer.get(JK + "/admin/practice").status_code == 404
@@ -322,18 +350,31 @@ kelly.get("/admin")
 
 # ---------------------------------------------------------------- opening stock: the phone screen
 page = body(kelly.get("/admin/shelf/add"))
-check("the phone screen asks for a photo, name, yards and cost", all(w in page for w in ("Add a photo", 'name="name"', 'name="qty"', "What did it cost?", "Save and add the next one")))
-check("the photo can be taken now or picked from the phone's pictures (the camera isn't forced)", 'type="file" accept="image/*"' in page and "capture" not in page
-      and "capture" not in body(kelly.get("/admin/shelf/add")))
-check("an empty shelf offers a first fabric, and no made-up ones", "Nothing on the shelf yet" in text(kelly.get("/admin/shelf")) and "Add your first fabric" in text(kelly.get("/admin/shelf"))
+check("adding starts with What are you adding?: six big buttons and nothing to fill in yet", "What are you adding?" in page and 'name="qty"' not in page and "<select" not in page
+      and all('/admin/shelf/add?kind={}"'.format(k) in page for k in ("fabric", "panel", "batting", "pattern", "notion", "packaging")) and "/admin/sell/new" in page, text(kelly.get("/admin/shelf/add"))[:400])
+page = body(kelly.get("/admin/shelf/add?kind=fabric"))
+check("the phone screen asks for a photo, name, yards and cost", all(w in page for w in ("Add fabric", "Add a photo", 'name="name"', 'name="qty"', "Yards you have", "What did you pay?", "For all of it",
+                                                                                         "Or a yard", "Save and add the next one")))
+check("...the type was chosen on the screen before, so there's no Type box halfway down", "<select" not in page and 'name="kind" value="fabric"' in page and "How do you measure it?" not in page)
+check("...with her shop price beside the cost, and a switch for each way it sells", all(w in page for w in ("In your shop", "Your price a yard", 'name="price_yd"', 'name="sell_yd"', "Sell it by the yard",
+                                                                                                       "Your price a fat quarter", 'name="sell_fq"', "Sell fat quarters", "data-costline", 'data-keep="fq"')))
+check("the photo can be taken now or picked from the phone's pictures (the camera isn't forced)", 'type="file" accept="image/*"' in page and "capture" not in page)
+pg = {k: body(kelly.get("/admin/shelf/add?kind=" + k)) for k in ("panel", "batting", "pattern", "notion", "packaging")}
+check("a panel is counted, not measured, and sells by the piece", "Add a panel" in pg["panel"] and "How many you have" in pg["panel"] and "Yards you have" not in pg["panel"] and "Or each" in pg["panel"]
+      and 'name="price_pc"' in pg["panel"] and "fat quarter" not in pg["panel"])
+check("batting asks how it's measured, and starts by the yard (off a roll)", "How do you measure it?" in pg["batting"] and 'name="unit" value="yd" checked' in pg["batting"])
+check("a notion asks too, and starts counted", 'name="unit" value="pc" checked' in pg["notion"] and "By the yard" in pg["notion"])
+check("patterns and packaging are simply counted, and packaging has no shop price", "How do you measure it?" not in pg["pattern"] + pg["packaging"] and 'name="price_pc"' in pg["pattern"]
+      and "In your shop" not in pg["packaging"])
+check("an empty shelf offers to add, and has no made-up fabric", "Nothing on the shelf yet" in text(kelly.get("/admin/shelf")) and "Add to the shelf" in text(kelly.get("/admin/shelf"))
       and not q("SELECT id FROM shelf_materials") and not q("SELECT id FROM shop_products"))
 r = kelly.post("/admin/shelf/add", {"name": "Blue floral", "kind": "fabric", "qty": "3 1/2", "cost": "known", "cost_each": "6.50", "color": "Blue",
                                     "designer": "Ruth Hollis", "collection": "Meadow Lane", "vendor": "Quilt Barn", "spot": "Shelf B2"})
 blue = mid_of("Blue floral")
-check("a fabric is saved and the screen is ready for the next", loc(r).endswith("/admin/shelf/add") and "Saved: Blue floral · 3½ yd" in text(kelly.get("/admin/shelf/add")))
+check("a fabric is saved and the screen is ready for the next fabric", loc(r).endswith("/admin/shelf/add?kind=fabric") and "Saved: Blue floral · 3½ yd" in text(kelly.get("/admin/shelf/add?kind=fabric")))
 check("3 1/2 yards at $6.50 is 35,000 units worth $22.75", stock(blue)["qty"] == 35000 and stock(blue)["value"] == 2275 and stock(blue)["cost"] == "known", stock(blue))
 check("it's one piece", [p["len"] for p in q("SELECT len FROM shelf_pieces WHERE material_id=?", blue)] == [35000])
-page = body(kelly.get("/admin/shelf/add"))
+page = body(kelly.get("/admin/shelf/add?kind=fabric"))
 check("designer, collection, vendor and shelf spot stay filled in for the next one", 'value="Ruth Hollis"' in page and 'value="Meadow Lane"' in page and 'value="Quilt Barn"' in page
       and 'value="Shelf B2"' in page and 'value="Blue"' not in page)
 check("designers and collections already used are offered as she types", '<datalist id="designers"><option value="Ruth Hollis">' in page and '<datalist id="collections"><option value="Meadow Lane">' in page)
@@ -440,7 +481,7 @@ check("the cut came off the shortest piece that's long enough", sorted(p["len"] 
 was = (stock(green), stock(green, "fq"))
 r = kelly.post("/admin/shelf/{}/cut-fq".format(green), {"count": "24"})
 check("fat quarters can't be cut from yards that aren't there", (stock(green), stock(green, "fq")) == was and "there's 5 yd of yardage" in text(kelly.get("/admin/shelf/{}".format(green))))
-check("pieces can't be cut into fat quarters", kelly.post("/admin/shelf/{}/cut-fq".format(box), {"count": "1"}).status_code == 302 and stock(box, "fq")["qty"] == 0)
+check("pieces can't be cut into fat quarters", kelly.post("/admin/shelf/{}/cut-fq".format(box), {"count": "1"}).status_code == 404 and stock(box, "fq")["qty"] == 0)
 con = con_for()
 con.execute("BEGIN IMMEDIATE")
 try:
@@ -470,8 +511,10 @@ kelly.post("/admin/shelf/{}".format(green), {"name": "Green polka dots", "kind":
 g = q("SELECT * FROM shelf_materials WHERE id=?", green)[0]
 check("details can be changed, the designer too", g["name"] == "Green polka dots" and g["low_at"] == 25000 and "shelf a" in g["search"] and g["designer"] == "Ada Winter"
       and order_of("?q=polka") == ["Green polka dots"] and order_of("?q=ada+winter") == ["Green polka dots"])
+r = kelly.post("/admin/shelf/{}".format(green), {"name": "Green polka dots", "kind": "pattern"})
+check("a fabric with a count can't turn into pieces", r.status_code == 200 and "can't switch" in text(r) and q("SELECT unit, kind FROM shelf_materials WHERE id=?", green)[0] == {"unit": "yd", "kind": "fabric"})
 r = kelly.post("/admin/shelf/{}".format(green), {"name": "Green polka dots", "kind": "notion"})
-check("a fabric with a count can't turn into pieces", r.status_code == 200 and "can't switch" in text(r) and q("SELECT unit FROM shelf_materials WHERE id=?", green)[0]["unit"] == "yd")
+check("...and one with precut fat quarters stays a fabric", r.status_code == 200 and "stays a fabric" in text(r) and q("SELECT kind FROM shelf_materials WHERE id=?", green)[0]["kind"] == "fabric")
 kelly.post("/admin/shelf/{}/remove".format(mid_of("Photo fabric")))
 kelly.get("/admin/shelf")
 check("something can be taken off the list, history kept", "Photo fabric" not in text(kelly.get("/admin/shelf")) and q("SELECT COUNT(*) AS n FROM shelf_moves WHERE material_id=?", mid_of("Photo fabric"))[0]["n"] >= 1)
@@ -718,6 +761,15 @@ kelly.post("/admin/visibility", {"which": "shop", "hidden": "0"})
 check("without her Stripe keys the shop still can't open (it would only take the practice card)", "Opening soon" in body(guest.get("/")) and "card payments aren't set up" in text(kelly.get("/admin")))
 k2.post("/admin/visibility", {"which": "shop", "hidden": "0"})
 check("with practice over and her keys in, the shop can open", "Test kit" in text(buyer.get("/")))
+blue_name = q("SELECT name FROM shelf_materials WHERE id=?", blue)[0]["name"]
+kelly.post("/admin/shelf/{}/shop".format(blue), {"price_yd": "12.50", "sell_yd": "1"})
+bf = body(buyer.get("/"))
+check("shoppers don't see fabric off the shelf until they can buy a cut, even with its switch on and the shop open",
+      blue_name not in bf and "/fabric/" not in bf and "off the shelf" not in bf and buyer.get("/fabric/{}".format(blue)).status_code == 404)
+kf, kp = text(k2.get("/")), k2.get("/fabric/{}".format(blue))
+check("Kelly sees it on her front page with its price, and a preview of its page", blue_name + " $12.50 a yard" in kf and kp.status_code == 200 and "By the yard $12.50" in text(kp)
+      and "A preview, for you and your helpers only" in text(kp) and "Add to cart" not in text(kp), text(kp)[:400])
+check("a fabric that isn't switched on has no page in the shop", k2.get("/fabric/{}".format(red)).status_code == 404 and k2.get("/fabric/999999").status_code == 404)
 buyer.post("/cart/add", {"product_id": str(kit), "qty": "1"})
 r = buyer.post("/checkout", {"name": "Pat Buyer", "email": "pat@example.com", "phone": "4175550100", "how": "ship", "agree": "on",
                              "ship_line1": "1 Main", "ship_city": "Tulsa", "ship_state": "OK", "ship_zip": "74101"})
@@ -773,6 +825,134 @@ sys.stderr.write("five pages with 1,000 fabrics: {:.2f}s\n".format(took))
 before = (len(q("SELECT id FROM shelf_materials")), len(q("SELECT id FROM shelf_moves")), stock(blue))
 shop_mod.create_app(store, farm=shop_mod.create_app())
 check("starting again keeps the shelf as it was", (len(q("SELECT id FROM shelf_materials")), len(q("SELECT id FROM shelf_moves")), stock(blue)) == before)
+
+# ---------------------------------------------------------------- bolt math, how a thing is measured, and her shop prices
+kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "50", "shelf_labor_rate": "15"})
+ADD = "/admin/shelf/add?kind="
+n = len(q("SELECT id FROM shelf_materials"))
+kelly.post(ADD + "fabric", {"name": "Bolt of sky", "kind": "fabric", "qty": "15", "cost": "known", "cost_total": "97.50", "cost_each": "6.50", "cost_by": "total",
+                            "price_yd": "12.50", "sell_yd": "1", "price_fq": "3.75", "sell_fq": "1"})
+sky = mid_of("Bolt of sky")
+check("a bolt: 15 yards for $97.50 in all is $6.50 a yard", stock(sky)["qty"] == 150000 and stock(sky)["value"] == 9750 and stock(sky)["cost"] == "known", stock(sky))
+t = text(kelly.get("/admin/shelf/{}".format(sky)))
+check("its page shows the cost, her price and what she keeps: a yard, and a fat quarter", "In your shop" in t and "Costs you $6.50. You keep $5.64 a yard." in t
+      and "Costs you $1.63. You keep $2.01 a fat quarter." in t, t[t.find("In your shop"):][:500])
+check("the shelf list says what's in the shop", "In the shop: $12.50 a yard, $3.75 a fat quarter" in text(kelly.get("/admin/shelf?q=bolt+of+sky")))
+kelly.post(ADD + "fabric", {"name": "Odd bolt", "qty": "15", "cost": "known", "cost_total": "100", "cost_each": "6.67", "cost_by": "total"})
+check("the total she paid is kept to the cent, not rebuilt from a rounded cost a yard", stock(mid_of("Odd bolt"))["value"] == 10000)
+kelly.post(ADD + "fabric", {"name": "Per yard bolt", "qty": "4", "cost": "estimated", "cost_total": "999", "cost_each": "7.25", "cost_by": "each"})
+check("typing the cost a yard works too (the total box was only worked out for her)", stock(mid_of("Per yard bolt"))["value"] == 2900 and stock(mid_of("Per yard bolt"))["cost"] == "estimated")
+kelly.post(ADD + "fabric", {"name": "Plain form bolt", "qty": "2", "cost": "known", "cost_total": "20", "cost_each": ""})
+check("...and so does the total alone, with no help from the page's script", stock(mid_of("Plain form bolt"))["value"] == 2000)
+n2 = len(q("SELECT id FROM shelf_materials"))
+for bad, why in (({"name": "X", "qty": "", "cost": "known", "cost_total": "20"}, "type how many yards"), ({"name": "X", "qty": "1", "cost": "unknown", "sell_yd": "1"}, "Type a price a yard before switching it on"),
+                 ({"name": "X", "qty": "1", "cost": "unknown", "price_yd": "lots"}, "should be an amount like 12.50"), ({"name": "X", "qty": "1", "cost": "known", "cost_total": "free"}, "amount like 97.50")):
+    r = kelly.post(ADD + "fabric", bad)
+    check("the bolt screen catches a slip: " + why, r.status_code == 200 and why in text(r) and len(q("SELECT id FROM shelf_materials")) == n2, text(r)[:300])
+SHOP = "/admin/shelf/{}/shop".format(sky)
+kelly.post(SHOP, {"price_yd": "13", "sell_yd": "1", "price_fq": "3.75"})
+check("her price and its switch can be changed later", q("SELECT price_yd, sell_yd, price_fq, sell_fq FROM shelf_materials WHERE id=?", sky)[0] == {"price_yd": 1300, "sell_yd": 1, "price_fq": 375, "sell_fq": 0})
+kelly.post(SHOP, {"price_yd": "", "sell_yd": "1", "price_fq": "3.75"})
+check("a switch can't go on without a price", "Type a price a yard before switching it on" in text(kelly.get("/admin/shelf/{}".format(sky)))
+      and q("SELECT price_yd, sell_yd FROM shelf_materials WHERE id=?", sky)[0] == {"price_yd": 1300, "sell_yd": 1})
+check("a shopper can't change her prices", "/admin/login" in loc(guest.post(SHOP, {"price_yd": "1", "sell_yd": "1"})) and q("SELECT price_yd FROM shelf_materials WHERE id=?", sky)[0]["price_yd"] == 1300)
+kelly.post(ADD + "fabric", {"name": "Mystery bolt", "qty": "3", "cost": "unknown", "price_yd": "10", "sell_yd": "1"})
+t = text(kelly.get("/admin/shelf/{}".format(mid_of("Mystery bolt"))))
+check("with no cost there's no You keep (Unknown is never $0)", "No cost yet, so there’s no telling what you keep." in t and "You keep $" not in t, t[t.find("In your shop"):][:400])
+check("...in the sum itself too, not only on the page", shelf.sale(1000, None, "2.9")["keeps"] is None and shelf.sale(1000, Fraction(650), "2.9")["keeps"] == 321
+      and shelf.sale(None, Fraction(650), "2.9")["keeps"] is None)
+
+kelly.post(ADD + "panel", {"name": "Barn panel", "kind": "panel", "unit": "yd", "qty": "6", "cost": "known", "cost_total": "42", "cost_by": "total", "price_pc": "14", "sell_pc": "1"})
+pan = mid_of("Barn panel")
+t = text(kelly.get("/admin/shelf/{}".format(pan)))
+check("a panel is counted by the piece, whatever the form says", q("SELECT kind, unit FROM shelf_materials WHERE id=?", pan)[0] == {"kind": "panel", "unit": "pc"}
+      and stock(pan, "pc")["qty"] == 6 and stock(pan, "pc")["value"] == 4200)
+check("...with its own price and what she keeps on each, and no fat quarters", "Costs you $7.00. You keep $6.59 each." in t and "fat quarter" not in t.lower() and "A pack" in t, t[:700])
+
+
+def head():
+    m = re.search(r"([\d,½¼¾⅛⅜⅝⅞.]+) yards? of ([\d,]+) fabrics?", text(kelly.get("/admin/shelf")))
+    return m.groups() if m else None
+
+
+h0 = head()
+kelly.post(ADD + "batting", {"name": "Roll batting", "kind": "batting", "unit": "yd", "qty": "30", "cost": "known", "cost_total": "135", "cost_by": "total"})
+bat = mid_of("Roll batting")
+t = text(kelly.get("/admin/shelf/{}".format(bat)))
+check("batting off a roll is kept by the yard", q("SELECT unit FROM shelf_materials WHERE id=?", bat)[0]["unit"] == "yd" and stock(bat)["qty"] == 300000 and stock(bat)["value"] == 13500)
+check("...bought by the roll, never as fat quarters", "A roll" in t and "fat quarter" not in t.lower() and kelly.post("/admin/shelf/{}/cut-fq".format(bat), {"count": "2"}).status_code == 404
+      and stock(bat)["qty"] == 300000 and stock(bat, "fq")["qty"] == 0, t[:600])
+kelly.post("/admin/shelf/{}/buy".format(bat), {"how": "fq", "amount": "4", "total": "10", "bought_on": "2026-12-20"})
+kelly.post("/admin/shelf/{}/buy".format(bat), {"how": "bolt", "count": "1", "amount": "25", "total": "100", "bought_on": "2026-12-20"})
+check("a roll adds its yards, and a fat-quarter purchase of batting is refused", stock(bat)["qty"] == 550000 and stock(bat)["value"] == 23500 and stock(bat, "fq")["qty"] == 0
+      and "1 roll of 25 yd" in text(kelly.get("/admin/shelf/{}".format(bat))))
+check("yards of fabric on the shelf's top line doesn't count the batting", head() == h0 and h0 is not None, (h0, head()))
+kelly.post(ADD + "batting", {"name": "Bag batting", "kind": "batting", "unit": "pc", "qty": "4", "cost": "known", "cost_each": "14"})
+check("packaged batting can be counted instead", q("SELECT unit FROM shelf_materials WHERE name='Bag batting'")[0]["unit"] == "pc" and stock(mid_of("Bag batting"), "pc")["value"] == 5600)
+check("...and the screen remembers that for the next batting", 'name="unit" value="pc" checked' in body(kelly.get(ADD + "batting")) and 'name="unit" value="pc" checked' in body(kelly.get(ADD + "notion")))
+kelly.post(ADD + "notion", {"name": "Lace trim", "kind": "notion", "unit": "yd", "qty": "10 1/2", "cost": "known", "cost_each": "2"})
+kelly.post(ADD + "pattern", {"name": "Yard pattern", "kind": "pattern", "unit": "yd", "qty": "3", "cost": "unknown"})
+check("lace can be by the yard, and a pattern never is", q("SELECT unit FROM shelf_materials WHERE name='Lace trim'")[0]["unit"] == "yd" and stock(mid_of("Lace trim"))["qty"] == 105000
+      and q("SELECT unit FROM shelf_materials WHERE name='Yard pattern'")[0]["unit"] == "pc" and stock(mid_of("Yard pattern"), "pc")["qty"] == 3)
+units = {m["name"]: m["unit"] for m in kelly.get("/admin/shelf/find?q=roll+batting").get_json() + kelly.get("/admin/shelf/find?q=bolt+of+sky").get_json()
+         + kelly.get("/admin/shelf/find?q=barn+panel").get_json()}
+check("a recipe offers the four cuts for fabric only: batting is just yards, a panel just a count", units == {"Roll batting": "len", "Bolt of sky": "yd", "Barn panel": "pc"}, units)
+
+sheet2 = ("Name,Type,Color,Designer,Collection,Vendor,Shelf spot,Yards,Fat quarters,Pieces,Cost per yard or piece,Cost is,Low stock at\r\n"
+          "Sheet panel,Panel,,,,,,,,5,7.00,Known,\r\nSheet roll,Batting,,,,,,20,,,4.50,Known,5\r\nSheet bag,Batting,,,,,,,,3,12.00,Known,\r\n")
+r = upload(sheet2)
+got = {m["name"]: (m["kind"], m["unit"]) for m in q("SELECT name, kind, unit FROM shelf_materials WHERE name LIKE 'Sheet %' AND name <> 'Sheet stripe'") if m["name"] in ("Sheet panel", "Sheet roll", "Sheet bag")}
+check("a spreadsheet brings in panels, and batting by the yard or by the piece", got == {"Sheet panel": ("panel", "pc"), "Sheet roll": ("batting", "yd"), "Sheet bag": ("batting", "pc")}
+      and stock(mid_of("Sheet roll"))["value"] == 9000 and stock(mid_of("Sheet panel"), "pc")["value"] == 3500, (got, text(r)[:300]))
+r = upload(sheet2.split("\r\n")[0] + "\r\nYard panel,Panel,,,,,,2,,,7.00,Known,\r\nBoth batting,Batting,,,,,,2,,3,7.00,Known,\r\n")
+check("...and says so when a panel is given in yards, or batting both ways", "Row 2 (Yard panel)" in text(r) and "a panel is counted" in text(r) and "Row 3 (Both batting)" in text(r)
+      and not q("SELECT id FROM shelf_materials WHERE name IN ('Yard panel', 'Both batting')"), text(r)[:500])
+
+# ---------------------------------------------------------------- something new to sell: a kit, a bundle, a quilt, crochet, stickers
+SELL = "/admin/sell/new"
+page = body(kelly.get(SELL))
+check("Add something to sell asks what it is first", "What are you selling?" in page and all('{}?what={}"'.format(SELL, w) in page for w in ("kit", "bundle", "quilt", "crochet", "other")) and 'name="price"' not in page)
+check("it's in plain sight: on the Kits page, the shelf's first step, and the Back room", all(SELL in body(kelly.get(p)) for p in ("/admin/kits", "/admin/shelf/add", "/admin"))
+      and "Add something to sell" in text(kelly.get("/admin/kits")) and "Kits & more" in text(kelly.get("/admin/kits")))
+np = len(q("SELECT id FROM shop_products"))
+r = kelly.post(SELL + "?what=kit", {"name": "Star Throw Kit", "price": "89"})
+star = q("SELECT * FROM shop_products WHERE name='Star Throw Kit'")[0]
+check("a new kit is saved and goes straight to its recipe", loc(r).endswith("/admin/kits/{}#add".format(star["id"])) and (star["kind"], star["shelf_kind"], star["price"], star["hidden"], star["archived"]) == ("item", "kit", 89.0, 0, 0)
+      and star["stock_limit"] is None, dict(star))
+t = text(kelly.get("/admin/kits/{}".format(star["id"])))
+lt = text(kelly.get("/admin/kits"))
+check("it's listed with the kits before it has a recipe", "Star Throw Kit No recipe yet. Tap to list what goes in one" in lt and lt.index("Quilt kits") < lt.index("Star Throw Kit")
+      and ("Everything else" not in lt or lt.index("Star Throw Kit") < lt.index("Everything else")) and "What one kit costs you" in t and "No recipe yet." in t, lt[:600])
+kelly.post("/admin/kits/{}/lines".format(star["id"]), {"material_id": str(bat), "cut": "fq", "count": "4", "yards": "1 1/2"})
+line = q("SELECT cut, qty FROM shelf_recipe_lines WHERE product_id=?", star["id"])
+check("batting goes into a kit in yards, never as fat quarters", line == [{"cut": "yd", "qty": 15000}] and "Roll batting 1½ yards at" in text(kelly.get("/admin/kits/{}".format(star["id"]))), line)
+r = kelly.post(SELL + "?what=bundle", {"name": "Sky Fat Quarter Bundle", "price": "24", "ready": "5"})
+bun = q("SELECT * FROM shop_products WHERE name='Sky Fat Quarter Bundle'")[0]
+kelly.post("/admin/kits/{}/lines".format(bun["id"]), {"material_id": str(sky), "cut": "fq", "count": "4", "source": "yd"})
+t, lt = text(kelly.get("/admin/kits/{}".format(bun["id"]))), text(kelly.get("/admin/kits"))
+check("a bundle is its own kind of thing, costed from the shelf like a kit", (bun["shelf_kind"], bun["stock_limit"]) == ("bundle", 5) and "What one bundle costs you" in t and "True cost of a bundle $6.50" in t
+      and "Make bundles" in t and lt.index("Bundles") < lt.index("Sky Fat Quarter Bundle"), t[:700])
+check("...and has its own place on the front page", "Fabric bundles Fabrics that go together. S Sky Fat Quarter Bundle $24" in text(kelly.get("/")), text(kelly.get("/"))[:700])
+kelly.post(SELL + "?what=quilt", {"name": "Log Cabin Quilt", "price": "220", "ready": "9", "flat_cost": "60"})
+lc = q("SELECT * FROM shop_products WHERE name='Log Cabin Quilt'")[0]
+check("a finished quilt is one of a kind", (lc["shelf_kind"], lc["one_of_a_kind"], lc["stock_limit"], lc["per_order_limit"]) == ("quilt", 1, 1, 1)
+      and q("SELECT flat_cost FROM shelf_recipes WHERE product_id=?", lc["id"])[0]["flat_cost"] == 6000)
+kelly.get("/admin/kits")
+r = kelly.post(SELL + "?what=other", {"name": "Barn stickers", "price": "4", "ready": "20", "flat_cost": "0.50", "hidden": "1", "description": "Six to a sheet."})
+st, lt = q("SELECT * FROM shop_products WHERE name='Barn stickers'")[0], text(kelly.get("/admin/kits"))
+check("stickers: anything else she sells, with a count and what one costs her", loc(r).endswith("/admin/kits") and (st["shelf_kind"], st["stock_limit"], st["hidden"], st["description"]) == ("", 20, 1, "Six to a sheet.")
+      and "Barn stickers Costs you $0.50, sells for $4.00" in lt and "hidden from shoppers for now" in lt, lt[:500])
+kelly.post(SELL + "?what=crochet", {"name": "Market bag", "price": "18"})
+mb = q("SELECT id, shelf_kind FROM shop_products WHERE name='Market bag'")[0]
+check("crochet sits under Crochet on the front page, and can be bought like anything else", mb["shelf_kind"] == "crochet" and "Market bag $18" in text(kelly.get("/"))
+      and kelly.post("/cart/add", {"product_id": str(mb["id"]), "qty": "1"}).status_code in (302, 303) and "Market bag" in text(kelly.get("/cart")))
+np2 = len(q("SELECT id FROM shop_products"))
+r = kelly.post(SELL + "?what=crochet", {"name": "", "price": "", "ready": "a few"})
+check("the screen catches a missing name or price", r.status_code == 200 and "Give it a name" in text(r) and "Type the price" in text(r) and "whole number" in text(r) and len(q("SELECT id FROM shop_products")) == np2 == np + 5)
+check("only someone signed in to her shop can add things to sell", "/admin/login" in loc(guest.post(SELL + "?what=kit", {"name": "Sneaky", "price": "1"})) and kelly.post(SELL + "?what=cake", {"name": "X", "price": "1"}).status_code == 400
+      and len(q("SELECT id FROM shop_products")) == np2)
+check("none of this is in Charlotte's Threads or the farm shop", emily.get(SELL).status_code == 404 and emily.get("/fabric/1").status_code == 404 and jer.get("/shop" + SELL).status_code == 404
+      and jer.get("/shop/fabric/1").status_code == 404 and "Add something to sell" not in text(emily.get("/admin")) and "New product" in text(emily.get("/admin")))
 
 print(json.dumps({"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite", "passed": len(results) - len(failures),
                   "total": len(results), "failures": failures}, indent=1))

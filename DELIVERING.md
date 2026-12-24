@@ -87,3 +87,15 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   shop until someone from the farm ends it for good (`practice_over` in her shop_settings). While it's on the shop can't be opened to customers.
   Nothing is cleared while a real paid order exists. A new table that holds things people enter must be added to `CLEARED` in practice.py.
 
+- **Adding, measures and shop prices (Dec 24 evening, after Amanda tried it):** adding to the shelf starts with "What are you adding?"
+  (`shelf/adding.html`); the type is never a box halfway down a form. How a thing is measured (`unit`: yd or pc) is its own choice within
+  what its kind allows (`MEASURES` in shelf.py): fabric always yards, panels counted, batting off a roll by the yard. Only kind `fabric`
+  has fat quarters (`forms_of`). The add screen takes the total paid or the cost a yard; the total is kept to the cent (`cost_paid`).
+  Each way a thing sells (a yard, a fat quarter, each) has her price and an on/off switch on the material (`price_yd`, `sell_yd`...).
+  **Listed fabric shows in the shop to her and her helpers only** (`listed()`, `/fabric/<id>`, `is_admin()` in `home()`), until a shopper
+  can buy a cut: that is stage 3 and needs holding yards at checkout and a shipping plan Jeremy has agreed to. Don't remove that gate without it.
+- "Add something to sell" (`/admin/sell/new`, `shelf/sell_new.html`) is the short way to add a kit, a bundle, a finished quilt, crochet or
+  anything else; the farm shop's full product form is still behind "name and photo". Bundles (`shelf_kind` 'bundle') are costed like kits.
+- A login with a good password but without her shop's box gets a plain page saying so (`store/no_box.html`, from `admin_login`), not the
+  empty log-in form again. Only in her shop (a shop with a `theme`): the farm's admins and Charlotte's Threads still bounce to the form.
+  Publish now prints the date of the newest backup before it asks to go live.

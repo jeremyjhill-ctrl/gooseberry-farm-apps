@@ -1,9 +1,9 @@
 {% extends "shelf/base.html" %}
-{% from "shelf/_bits.html" import swatch, cost_tag, cost_pills %}
+{% from "shelf/_bits.html" import swatch, cost_tag, cost_pills, sell_row %}
 {% block title %}{{ m.name }}{% endblock %}
 {% block wrapclass %}narrow{% endblock %}
 {% block shelf %}
-<a href="{{ url_for('shelf_home') }}" style="font-weight:700;text-decoration:none">‹ Shelf</a>
+<a class="crumb" href="{{ url_for('shelf_home') }}">‹ Fabric shelf</a>
 <div class="row" style="flex-wrap:nowrap;align-items:flex-start">{{ swatch(m) }}
   <div><h1>{{ m.name }}</h1><div class="muted">{{ [KIND_NAMES[m.kind], m.color, m.designer, m.collection, m.vendor, m.spot]|select|join(' · ') }}</div></div></div>
 {% for e in errors %}<div class="flash" style="border-color:var(--red)">{{ e }}</div>{% endfor %}
@@ -29,28 +29,38 @@
   {% if used_in %}<div class="muted">Used in: {% for p in used_in %}<a href="{{ url_for('shelf_kit', pid=p.id) }}">{{ p.name }}</a>{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
 </section>
 
-<form method="post" action="{{ url_for('shelf_buy', mid=m.id) }}" class="card" id="buy" data-shows autocomplete="off">
+{% if m.kind != 'packaging' %}
+<form method="post" action="{{ url_for('shelf_material_shop', mid=m.id) }}" class="card" id="shop" data-costmath data-fee-pct="{{ c.shelf_site_pct }}"{% for w in m.ways %} data-cost-{{ w.form }}="{{ w.cost if w.cost is not none else '' }}"{% endfor %} autocomplete="off">
+  <div class="row between"><h2>In your shop</h2>{% if m.ways|selectattr('on')|list %}<a href="{{ url_for('shelf_fabric', mid=m.id) }}">See it in the shop</a>{% endif %}</div>
+  {% for w in m.ways %}{{ sell_row(w.form, w=w) }}{% endfor %}
+  <button class="btn" style="align-self:flex-start">Save shop prices</button>
+  <div class="muted">“You keep” is after what it cost you and the card's {{ c.shelf_site_pct }}%. The card company also takes {{ usd(c.shelf_site_fixed) }} from each order, however much is in it.</div>
+  <div class="muted">Shoppers can't buy from the shelf just yet: that part is still being built. Until then, what's switched on shows in the shop to you and your helpers only, so you can see how it will look.</div>
+</form>
+{% endif %}
+
+<form method="post" action="{{ url_for('shelf_buy', mid=m.id) }}" class="card" id="buy" data-shows data-buymath{{ ' data-can-fq' if is_fabric }} autocomplete="off">
   <h2>Add a purchase</h2>
   <div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">How did it come?</b>
     <div class="pills">
       {% if m.unit == 'yd' %}
       <label><input type="radio" name="how" value="yards" checked> Yards</label>
-      <label><input type="radio" name="how" value="bolt"> A bolt</label>
-      <label><input type="radio" name="how" value="fq"> Fat quarters</label>
-      <label><input type="radio" name="how" value="bundle"> A bundle</label>
+      <label><input type="radio" name="how" value="bolt"> {{ 'A bolt' if is_fabric else 'A roll' }}</label>
+      {% if is_fabric %}<label><input type="radio" name="how" value="fq"> Fat quarters</label>
+      <label><input type="radio" name="how" value="bundle"> A bundle</label>{% endif %}
       {% else %}
       <label><input type="radio" name="how" value="pieces" checked> Pieces</label>
       <label><input type="radio" name="how" value="bundle"> A pack</label>
       {% endif %}
     </div></div>
   <div class="grid" style="grid-template-columns:1fr 1fr">
-    <label data-show-for="how:yards" style="grid-column:1 / -1">How many yards <input type="text" name="amount" inputmode="decimal" placeholder="3 1/2"></label>
-    <label data-show-for="how:bolt">How many bolts <input type="text" name="count" inputmode="numeric" value="1"></label>
-    <label data-show-for="how:bolt">Yards on each bolt <input type="text" name="amount" inputmode="decimal" placeholder="15"></label>
-    <label data-show-for="how:fq" style="grid-column:1 / -1">How many fat quarters <input type="text" name="amount" inputmode="numeric" placeholder="6"></label>
-    <label data-show-for="how:pieces" style="grid-column:1 / -1">How many <input type="text" name="amount" inputmode="numeric" placeholder="10"></label>
-    <label data-show-for="how:bundle">How many {{ 'bundles' if m.unit == 'yd' else 'packs' }} <input type="text" name="count" inputmode="numeric" value="1"></label>
-    <label data-show-for="how:bundle">{{ 'Fat quarters of this fabric in each' if m.unit == 'yd' else 'How many in each pack' }} <input type="text" name="amount" inputmode="numeric" placeholder="{{ '1' if m.unit == 'yd' else '12' }}"></label>
+    {% if m.unit == 'yd' %}<label data-show-for="how:yards" style="grid-column:1 / -1">How many yards <input type="text" name="amount" inputmode="decimal" placeholder="3 1/2"></label>
+    <label data-show-for="how:bolt">How many {{ 'bolts' if is_fabric else 'rolls' }} <input type="text" name="count" inputmode="numeric" value="1"></label>
+    <label data-show-for="how:bolt">Yards on each {{ 'bolt' if is_fabric else 'roll' }} <input type="text" name="amount" inputmode="decimal" placeholder="15"></label>
+    {% endif %}{% if is_fabric %}<label data-show-for="how:fq" style="grid-column:1 / -1">How many fat quarters <input type="text" name="amount" inputmode="numeric" placeholder="6"></label>{% endif %}
+    {% if m.unit == 'pc' %}<label data-show-for="how:pieces" style="grid-column:1 / -1">How many <input type="text" name="amount" inputmode="numeric" placeholder="10"></label>{% endif %}
+    {% if is_fabric or m.unit == 'pc' %}<label data-show-for="how:bundle">How many {{ 'bundles' if m.unit == 'yd' else 'packs' }} <input type="text" name="count" inputmode="numeric" value="1"></label>
+    <label data-show-for="how:bundle">{{ 'Fat quarters of this fabric in each' if m.unit == 'yd' else 'How many in each pack' }} <input type="text" name="amount" inputmode="numeric" placeholder="{{ '1' if m.unit == 'yd' else '12' }}"></label>{% endif %}
     <label>Total paid, with shipping <input type="text" name="total" inputmode="decimal" placeholder="48.00" required></label>
     <label>Bought on <input type="date" name="bought_on" value="{{ today }}" required></label>
     <label style="grid-column:1 / -1">Vendor <input type="text" name="vendor" value="{{ m.vendor }}" maxlength="80"></label>
@@ -58,11 +68,12 @@
   <label class="camera" style="min-height:64px"><input type="file" accept="image/*" data-shelf-photo="receipt_data">
     <span>Photo of the receipt (optional)</span><span class="again" hidden>Retake</span></label>
   <input type="hidden" name="receipt_data" value="">
+  <p class="mathline" data-costline hidden></p>
   <button class="btn big">Add it to the shelf</button>
   <div class="muted">The count goes up and the average cost {{ per_unit(m.unit) if m.unit == 'yd' else 'each' }} updates by itself.</div>
 </form>
 
-{% if m.unit == 'yd' %}
+{% if is_fabric %}
 <form method="post" action="{{ url_for('shelf_cut_fq', mid=m.id) }}" class="card" id="cut">
   <h2>Cut fat quarters</h2>
   <div class="muted">Cutting fat quarters from the yardage? Each one takes ¼ yard. The yards, and what they cost, move over to the fat-quarter count.</div>

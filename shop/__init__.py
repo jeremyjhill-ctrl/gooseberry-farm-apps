@@ -887,7 +887,9 @@ def create_app(store=None, farm=None):
         for p in pages:
             p["products"] = visible_products(p["id"], include_upcoming=True)
         if store and store.get("theme"):  # a shop with a look of its own has its own front page (templates/store/home_<theme>.html)
-            return render_template("store/home_{}.html".format(store["theme"]), pages=pages, products=visible_products())
+            # Fabric switched on to sell from the Shelf. Only her and her helpers see it until a shopper can buy a cut (shop/shelf.py).
+            fabrics = app.extensions["shelf"]["listed"]() if store.get("shelf") and is_admin() else []
+            return render_template("store/home_{}.html".format(store["theme"]), pages=pages, products=visible_products(), fabrics=fabrics)
         return render_template("home.html", pages=pages, products=visible_products(),
                                booking_open=not playdate_settings().get("booking_hidden"))
 
@@ -1799,6 +1801,12 @@ def create_app(store=None, farm=None):
     @app.route("/admin/login", methods=["GET", "POST"])
     def admin_login():
         if store:
+            me = fa.current_user(request)
+            if me and store.get("theme") and not is_admin():
+                # Signed in with a good password, but this shop's box isn't ticked for that login. Say so, instead of showing the
+                # empty log-in form again (Dec 24, 2026: that silent bounce is what Jeremy got on his first try). Only in a shop
+                # with its own look, which is Kelly's: Charlotte's Threads and the farm's admins behave as before until Jeremy says.
+                return render_template("store/no_box.html", me=me, logins_url=logins_page() if fa.can(me, "logins") else ""), 403
             return redirect(url_for("account_login", next=request.args.get("next") or url_for("admin_home")))
         if fa.accounts_for("shop"):
             return redirect(url_for("account_login", next=request.args.get("next") or url_for("admin_home")))
@@ -3066,7 +3074,7 @@ def create_app(store=None, farm=None):
         from . import shelf
         shelf.register(app, {"db": db, "rows": rows, "row": row, "now": now, "settings": settings, "save_setting": save_setting,
                              "admin_required": admin_required, "save_photo": save_photo, "staff_name": staff_name, "connect": connect,
-                             "add_column": fp.add_column})
+                             "add_column": fp.add_column, "is_admin": is_admin})
     app.jinja_env.globals["PRACTICE"] = lambda: False
     if store and store.get("practice"):  # practice time: sample things and "Start over", until someone from the farm ends it (shop/practice.py)
         from . import practice

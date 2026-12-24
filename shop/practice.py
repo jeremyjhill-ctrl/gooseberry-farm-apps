@@ -122,13 +122,15 @@ def register(app, ctx):
         def work(con):
             ids = {}
             for m in data["materials"]:
-                unit = "yd" if m["kind"] == "fabric" else "pc"
+                unit, shop = shelf.unit_for(m["kind"], m.get("unit", "")), m.get("shop", {})
                 photo, thumb = photos.get(m.get("photo"), ("", ""))
                 words = " ".join((m.get(k) or "").lower() for k in ("name",) + shelf.WORDS)
-                cur = con.execute("""INSERT INTO shelf_materials(name, kind, unit, color, designer, collection, vendor, spot, photo, thumb, low_at, search, created_at)
-                                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                cur = con.execute("""INSERT INTO shelf_materials(name, kind, unit, color, designer, collection, vendor, spot, photo, thumb, low_at, search, created_at,
+                                                                 price_yd, sell_yd, price_fq, sell_fq, price_pc, sell_pc)
+                                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                                   (m["name"], m["kind"], unit, m.get("color", ""), m.get("designer", ""), m.get("collection", ""), m.get("vendor", ""),
-                                   m.get("spot", ""), photo or "", thumb or "", m.get("low"), words, stamp))
+                                   m.get("spot", ""), photo or "", thumb or "", m.get("low"), words, stamp, shop.get("price_yd"), shop.get("sell_yd", 0),
+                                   shop.get("price_fq"), shop.get("sell_fq", 0), shop.get("price_pc"), shop.get("sell_pc", 0)))
                 mid = ids[m["name"]] = cur.lastrowid
                 for b in m.get("bought", []):
                     batch = secrets.token_hex(6)

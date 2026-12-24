@@ -80,7 +80,7 @@ body.tp{background:var(--cloth);color:var(--ink);font:400 18px/1.5 "Nunito Sans"
 .tp .hero>img{display:block;width:100%;height:clamp(300px,43.3vw,700px);object-fit:cover;object-position:center bottom}
 .tp .herotext{position:absolute;left:0;right:0;top:0;padding:20px 20px 0;max-width:1120px;margin:0 auto}
 .tp .herotext h1{max-width:9em;color:var(--pine);font-size:clamp(1.8rem,6.2vw,3.2rem)}
-.tp .jump{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin-top:4px}
+.tp .jump{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin-top:4px}
 .tp .jump a{min-height:48px;display:grid;place-items:center;border-radius:8px;background:var(--pine);color:#fff;font-weight:700;text-decoration:none;padding:6px 2px}
 .tp .sechead{margin-bottom:14px}.tp .sechead p{color:var(--soft);margin:0}
 .tp .wrap.home section[id]{padding-top:14px}
@@ -124,3 +124,8 @@ body.tp{background:var(--cloth);color:var(--ink);font:400 18px/1.5 "Nunito Sans"
 }
 @media(prefers-reduced-motion:reduce){.tp *{transition:none!important;animation:none!important}}
 .tp .morelist{display:block}
+/* a fabric from the shelf, as a shopper will see it */
+.tp ul.ways{list-style:none;margin:0;padding:0}
+.tp ul.ways li{display:flex;justify-content:space-between;align-items:baseline;padding:10px 0;border-top:1px solid var(--line);font-weight:700}
+.tp ul.ways li:last-child{border-bottom:1px solid var(--line)}
+.tp ul.ways .price{font-size:1.35rem}

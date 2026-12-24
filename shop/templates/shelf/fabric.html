@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{# One fabric (or panel, pattern...) from the shelf as a shopper will see it. For now only her and her helpers can open
+   this page: a shopper buying a cut comes with stage 3 (holding yards at checkout, shipping). #}
+{% block title %}{{ m.name }}{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block body %}
+<a href="{{ url_for('home') }}#fabric" style="font-weight:700;text-decoration:none">‹ Shop</a>
+<p class="note" style="margin:0">A preview, for you and your helpers only. Shoppers will see this page once buying from the shelf is switched on. <a href="{{ url_for('shelf_material', mid=m.id) }}#shop">Change the price</a></p>
+<section class="card" style="padding:0;overflow:hidden">
+  {% if m.photo %}<div class="product" style="border:0;border-radius:0"><div class="ph"><img src="{{ url_for('photo', name=m.photo) }}" alt="" style="object-fit:cover"></div></div>{% endif %}
+  <div style="padding:18px;display:flex;flex-direction:column;gap:12px">
+    <h1>{{ m.name }}</h1>
+    {% if m.designer or m.collection %}<p class="muted" style="margin:0">{{ [m.designer, m.collection]|select|join(' · ') }}</p>{% endif %}
+    <ul class="ways">{% for w in m.ways %}<li><span>{{ {'yd': 'By the yard', 'fq': 'Fat quarter', 'pc': 'Each'}[w.form] }}</span><b class="price">{{ usd(w.price) }}</b></li>{% endfor %}</ul>
+    {% if m.color %}<p class="muted" style="margin:0">Color: {{ m.color }}</p>{% endif %}
+  </div>
+</section>
+{% endblock %}
