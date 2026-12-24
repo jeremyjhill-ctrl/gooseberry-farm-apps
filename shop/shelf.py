@@ -39,6 +39,12 @@ COSTS = [("known", "Known"), ("estimated", "Estimated"), ("unknown", "Unknown")]
 PRODUCT_KINDS = [("kit", "A quilt kit"), ("quilt", "A finished quilt"), ("crochet", "Crochet"), ("", "Something else")]
 RANK = {"known": 0, "estimated": 1, "unknown": 2}
 PER_PAGE = 50
+WORDS = ("color", "designer", "collection", "vendor", "spot")  # the words kept with a fabric, all searchable
+SORTS = [("name", "Name"), ("designer", "Designer"), ("collection", "Collection"), ("most", "Most on the shelf"), ("least", "Least on the shelf"), ("newest", "Newest first")]
+SORT_SQL = {"name": "LOWER(m.name), m.id",
+            "designer": "CASE WHEN m.designer = '' THEN 1 ELSE 0 END, LOWER(m.designer), LOWER(m.collection), LOWER(m.name), m.id",
+            "collection": "CASE WHEN m.collection = '' THEN 1 ELSE 0 END, LOWER(m.collection), LOWER(m.name), m.id",
+            "most": "COALESCE(s.qty, 0) DESC, LOWER(m.name), m.id", "least": "COALESCE(s.qty, 0), LOWER(m.name), m.id", "newest": "m.id DESC"}
 MAX_IMPORT_ROWS = 3000
 DEFAULTS = {
     # Fees are settings (Settings on the Kits & pricing page). Etsy in the US, checked Dec 24, 2026: 6.5% transaction +
@@ -58,11 +64,11 @@ CREATE TABLE IF NOT EXISTS shelf_materials (
   name TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'fabric',   -- fabric | batting | pattern | notion | packaging
   unit TEXT NOT NULL DEFAULT 'yd',       -- yd: fabric, in ten-thousandths of a yard. pc: everything else, by the piece
-  color TEXT DEFAULT '', collection TEXT DEFAULT '', vendor TEXT DEFAULT '', spot TEXT DEFAULT '',
+  color TEXT DEFAULT '', designer TEXT DEFAULT '', collection TEXT DEFAULT '', vendor TEXT DEFAULT '', spot TEXT DEFAULT '',
   photo TEXT DEFAULT '', thumb TEXT DEFAULT '',
   low_at INTEGER,                        -- low-stock mark in the base unit (blank = none)
   reserve INTEGER DEFAULT 0,             -- yards kept back for kits when fabric sells by the yard (stage 3)
-  search TEXT DEFAULT '',                -- name, color, collection, vendor and shelf spot in small letters
+  search TEXT DEFAULT '',                -- name, color, designer, collection, vendor and shelf spot in small letters
   archived INTEGER DEFAULT 0,
   created_at TEXT
 );
@@ -119,6 +125,8 @@ CREATE TABLE IF NOT EXISTS shelf_recipe_lines (
   sort INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_shelf_materials_name ON shelf_materials(archived, name);
+CREATE INDEX IF NOT EXISTS ix_shelf_materials_designer ON shelf_materials(archived, designer);
+CREATE INDEX IF NOT EXISTS ix_shelf_materials_collection ON shelf_materials(archived, collection);
 CREATE INDEX IF NOT EXISTS ix_shelf_moves_material ON shelf_moves(material_id);
 CREATE INDEX IF NOT EXISTS ix_shelf_pieces_material ON shelf_pieces(material_id);
 CREATE INDEX IF NOT EXISTS ix_shelf_lines_product ON shelf_recipe_lines(product_id);
@@ -592,7 +600,11 @@ def register(app, ctx):
         return ms
 
     def search_text(f):
-        return " ".join(f.get(k, "").strip().lower() for k in ("name", "color", "collection", "vendor", "spot"))
+        return " ".join((f.get(k) or "").strip().lower() for k in ("name",) + WORDS)
+
+    def known(column):
+        """The designers (or collections) already on the shelf, for picking from a list and for suggestions as she types."""
+        return [r["v"] for r in rows("SELECT DISTINCT {0} AS v FROM shelf_materials WHERE archived=0 AND {0} <> '' ORDER BY {0} LIMIT 500".format(column))]
 
     def photo_from_form():
         """The fabric photo and its little list picture, both shrunk on her phone before they're sent."""
@@ -635,6 +647,12 @@ def register(app, ctx):
         if kind in KIND_NAMES:
             where.append("m.kind=?")
             args.append(kind)
+        designer, collection = request.args.get("designer", "").strip()[:80], request.args.get("collection", "").strip()[:80]
+        sort = request.args.get("sort") if request.args.get("sort") in SORT_SQL else "name"
+        for column, value in (("designer", designer), ("collection", collection)):
+            if value:
+                where.append("m.{}=?".format(column))
+                args.append(value)
         join = "LEFT JOIN shelf_stock s ON s.material_id = m.id AND s.form = m.unit"
         if only == "low":
             where.append("m.low_at IS NOT NULL AND COALESCE(s.qty, 0) <= m.low_at")
@@ -644,7 +662,7 @@ def register(app, ctx):
         found = row("SELECT COUNT(*) AS n" + sql, *args)["n"]
         pages = max(1, -(-found // PER_PAGE))
         page = min(page, pages)
-        ms = decorate(rows("SELECT m.*" + sql + " ORDER BY m.name, m.id LIMIT ? OFFSET ?", *(args + [PER_PAGE, (page - 1) * PER_PAGE])))
+        ms = decorate(rows("SELECT m.*" + sql + " ORDER BY " + SORT_SQL[sort] + " LIMIT ? OFFSET ?", *(args + [PER_PAGE, (page - 1) * PER_PAGE])))
         t = row("""SELECT COALESCE(SUM(CASE WHEN s.cost <> 'unknown' THEN s.value ELSE 0 END), 0) AS value,
                           COALESCE(SUM(CASE WHEN s.cost = 'estimated' AND s.qty > 0 THEN 1 ELSE 0 END), 0) AS estimated,
                           COALESCE(SUM(CASE WHEN s.form = 'yd' THEN s.qty ELSE 0 END), 0) AS yd,
@@ -656,7 +674,9 @@ def register(app, ctx):
                       low=row("""SELECT COUNT(*) AS n FROM shelf_materials m {} WHERE m.archived=0 AND m.low_at IS NOT NULL
                                  AND COALESCE(s.qty, 0) <= m.low_at""".format(join))["n"],
                       fabrics=row("SELECT COUNT(*) AS n FROM shelf_materials WHERE archived=0 AND unit='yd'")["n"])
-        return render_template("shelf/list.html", items=ms, q=q, kind=kind, only=only, page=page, pages=pages, found=found, t=totals)
+        look = {k: v for k, v in (("q", q), ("kind", kind), ("designer", designer), ("collection", collection), ("sort", sort if sort != "name" else "")) if v}
+        return render_template("shelf/list.html", items=ms, q=q, kind=kind, only=only, page=page, pages=pages, found=found, t=totals, sort=sort,
+                               designer=designer, collection=collection, designers=known("designer"), collections=known("collection"), sorts=SORTS, look=look)
 
     @app.get("/admin/shelf/find")
     @admin_required
@@ -666,9 +686,9 @@ def register(app, ctx):
         for word in request.args.get("q", "").lower().split()[:6]:
             where.append("search LIKE ?")
             args.append("%" + word.replace("%", "").replace("_", " ") + "%")
-        ms = rows("SELECT id, name, kind, unit, color, collection, thumb FROM shelf_materials WHERE {} ORDER BY name LIMIT 12".format(" AND ".join(where)), *args)
+        ms = rows("SELECT id, name, kind, unit, color, designer, collection, thumb FROM shelf_materials WHERE {} ORDER BY name LIMIT 12".format(" AND ".join(where)), *args)
         return jsonify([{"id": m["id"], "name": m["name"], "unit": m["unit"], "kind": KIND_NAMES[m["kind"]],
-                         "more": " · ".join(x for x in (m["color"], m["collection"]) if x),
+                         "more": " · ".join(x for x in (m["color"], m["designer"], m["collection"]) if x),
                          "thumb": url_for("photo", name=m["thumb"]) if m["thumb"] else ""} for m in ms])
 
     # ---- opening stock: the quick phone screen
@@ -694,12 +714,12 @@ def register(app, ctx):
                 errors.append(problem)
             if not errors:
                 photo, thumb = photo_from_form()
-                keep = {k: f.get(k, "").strip()[:80] for k in ("color", "collection", "vendor", "spot")}
+                keep = {k: f.get(k, "").strip()[:80] for k in WORDS}
 
                 def work(con):
-                    cur = con.execute("""INSERT INTO shelf_materials(name, kind, unit, color, collection, vendor, spot, photo, thumb, low_at, search, created_at)
-                                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-                                      (name, kind, unit, keep["color"], keep["collection"], keep["vendor"], keep["spot"], photo, thumb, low,
+                    cur = con.execute("""INSERT INTO shelf_materials(name, kind, unit, color, designer, collection, vendor, spot, photo, thumb, low_at, search, created_at)
+                                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                      (name, kind, unit, keep["color"], keep["designer"], keep["collection"], keep["vendor"], keep["spot"], photo, thumb, low,
                                        search_text(dict(keep, name=name)), stamp()))
                     mid = cur.lastrowid
                     if qty:
@@ -709,14 +729,14 @@ def register(app, ctx):
                         put(con, stamp(), staff_name(), "open", mid, "fq", fqs, half_up(Fraction(fqs * each, 4)), state, "Already on the shelf")
                     return mid
                 changing(work)
-                session["shelf_sticky"] = dict({k: v for k, v in keep.items() if k != "color"}, kind=kind, cost=state)
+                session["shelf_sticky"] = dict({k: v for k, v in keep.items() if k != "color"}, kind=kind, cost=state)  # designer, collection, vendor, spot
                 today, before = now().date().isoformat(), session.get("shelf_added") or ["", 0]
                 session["shelf_added"] = [today, (before[1] if before[0] == today else 0) + 1]
                 on = " · ".join(x for x in ((qty_text(unit, qty) if qty else ""), (qty_text("fq", fqs) if fqs else "")) if x)
                 flash("Saved: {}{}".format(name, " · " + on if on else ""))
                 return redirect(url_for("shelf_add"))
         added = session.get("shelf_added") or ["", 0]
-        return render_template("shelf/add.html", errors=errors, f=f if errors else {}, sticky=sticky,
+        return render_template("shelf/add.html", errors=errors, f=f if errors else {}, sticky=sticky, designers=known("designer"), collections=known("collection"),
                                added=added[1] if added[0] == now().date().isoformat() else 0)
 
     # ---- one material
@@ -738,16 +758,16 @@ def register(app, ctx):
             if problem:
                 errors.append(problem)
             if not errors:
-                keep = {k: f.get(k, "").strip()[:80] for k in ("color", "collection", "vendor", "spot")}
+                keep = {k: f.get(k, "").strip()[:80] for k in WORDS}
                 photo, thumb = photo_from_form()
-                db().execute("""UPDATE shelf_materials SET name=?, kind=?, unit=?, color=?, collection=?, vendor=?, spot=?, low_at=?, search=?,
+                db().execute("""UPDATE shelf_materials SET name=?, kind=?, unit=?, color=?, designer=?, collection=?, vendor=?, spot=?, low_at=?, search=?,
                                 photo=?, thumb=? WHERE id=?""",
-                             (name, kind, unit, keep["color"], keep["collection"], keep["vendor"], keep["spot"], low, search_text(dict(keep, name=name)),
+                             (name, kind, unit, keep["color"], keep["designer"], keep["collection"], keep["vendor"], keep["spot"], low, search_text(dict(keep, name=name)),
                               photo or m["photo"], thumb or (m["thumb"] if not photo else ""), mid))
                 flash("Saved.")
                 return redirect(url_for("shelf_material", mid=mid))
         m = decorate([m])[0]
-        return render_template("shelf/material.html", m=m, errors=errors, pieces=pieces_of(db(), mid)[::-1],
+        return render_template("shelf/material.html", m=m, errors=errors, pieces=pieces_of(db(), mid)[::-1], designers=known("designer"), collections=known("collection"),
                                stock={f: stock_of(db(), mid, f) for f in forms_of(m)}, unit_cost=unit_cost,
                                moves=rows("SELECT * FROM shelf_moves WHERE material_id=? ORDER BY id DESC LIMIT 40", mid),
                                purchases=rows("SELECT * FROM shelf_purchases WHERE material_id=? ORDER BY bought_on DESC, id DESC LIMIT 20", mid),
@@ -906,11 +926,11 @@ def register(app, ctx):
         return render_template("shelf/purchases.html", purchases=ps)
 
     # ---- opening stock from a spreadsheet
-    COLUMNS = ["Name", "Type", "Color", "Collection", "Vendor", "Shelf spot", "Yards", "Fat quarters", "Pieces",
+    COLUMNS = ["Name", "Type", "Color", "Designer", "Collection", "Vendor", "Shelf spot", "Yards", "Fat quarters", "Pieces",
                "Cost per yard or piece", "Cost is", "Low stock at"]
-    EXAMPLES = [["(example) Blue floral", "Fabric", "Blue", "Meadow Lane", "Moda", "Shelf B2", "3 1/2", "4", "", "6.50", "Known", "1"],
-                ["(example) Old red print", "Fabric", "Red", "", "", "Bin 4", "2.25", "", "", "", "Unknown", ""],
-                ["(example) Quilt pattern", "Pattern", "", "", "", "", "", "", "10", "2.00", "Estimated", "3"]]
+    EXAMPLES = [["(example) Blue floral", "Fabric", "Blue", "A designer", "Meadow Lane", "Fabric shop", "Shelf B2", "3 1/2", "4", "", "6.50", "Known", "1"],
+                ["(example) Old red print", "Fabric", "Red", "", "", "", "Bin 4", "2.25", "", "", "", "Unknown", ""],
+                ["(example) Quilt pattern", "Pattern", "", "", "", "", "", "", "", "10", "2.00", "Estimated", "3"]]
 
     @app.get("/admin/shelf/template.csv")
     @admin_required
@@ -971,7 +991,8 @@ def register(app, ctx):
             if bad:
                 problems.append("Row {} ({}): check {}.".format(n, name, "; ".join(bad)))
                 continue
-            good.append((n, {"name": name, "kind": kind, "unit": unit, "color": r.get("Color", "")[:80], "collection": r.get("Collection", "")[:80],
+            good.append((n, {"name": name, "kind": kind, "unit": unit, "color": r.get("Color", "")[:80], "designer": r.get("Designer", "")[:80],
+                             "collection": r.get("Collection", "")[:80],
                              "vendor": r.get("Vendor", "")[:80], "spot": r.get("Shelf spot", "")[:80], "yd": yd, "fq": fq, "pc": pc,
                              "each": each or 0, "state": state, "low": low}))
         return good, problems
@@ -1001,9 +1022,9 @@ def register(app, ctx):
 
                 def work(con):
                     for r in fresh:
-                        cur = con.execute("""INSERT INTO shelf_materials(name, kind, unit, color, collection, vendor, spot, low_at, search, created_at)
-                                             VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                                          (r["name"], r["kind"], r["unit"], r["color"], r["collection"], r["vendor"], r["spot"], r["low"],
+                        cur = con.execute("""INSERT INTO shelf_materials(name, kind, unit, color, designer, collection, vendor, spot, low_at, search, created_at)
+                                             VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                                          (r["name"], r["kind"], r["unit"], r["color"], r["designer"], r["collection"], r["vendor"], r["spot"], r["low"],
                                            search_text(r), stamp()))
                         mid = cur.lastrowid
                         for form, qty, per in (("yd", r["yd"], UNIT), ("fq", r["fq"], 4), ("pc", r["pc"], 1)):

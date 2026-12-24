@@ -8,8 +8,8 @@
 {% for e in errors %}<div class="flash" style="border-color:var(--red)">{{ e }}</div>{% endfor %}
 {% set kind = f.kind or sticky.kind or 'fabric' %}
 <form method="post" class="card" data-shows autocomplete="off">
-  <label class="camera"><input type="file" accept="image/*" capture="environment" data-shelf-photo="photo_data" data-shelf-thumb="thumb_data">
-    <span>Take a photo</span><span class="again" hidden>Retake</span></label>
+  <label class="camera"><input type="file" accept="image/*" data-shelf-photo="photo_data" data-shelf-thumb="thumb_data">
+    <span>Add a photo</span><span class="again" hidden>Change the photo</span></label>
   <input type="hidden" name="photo_data" value="{{ f.photo_data or '' }}"><input type="hidden" name="thumb_data" value="{{ f.thumb_data or '' }}">
   <label class="bigfield">Name <input type="text" name="name" value="{{ f.name or '' }}" required maxlength="120" placeholder="Blue floral"></label>
   <label class="bigfield" data-show-for="kind:fabric">Yards <input type="text" name="qty" value="{{ f.qty or '' }}" inputmode="decimal" placeholder="3 1/2"></label>
@@ -18,16 +18,18 @@
     {{ cost_pills(f.cost or sticky.cost or 'unknown') }}</div>
   <label class="bigfield" data-show-for="cost:known estimated"><span data-show-for="kind:fabric">Cost a yard</span><span data-show-for="kind:batting pattern notion packaging">Cost each</span>
     <input type="text" name="cost_each" value="{{ f.cost_each or '' }}" inputmode="decimal" placeholder="6.50"></label>
-  <details {{ 'open' if kind != 'fabric' or f.fq or f.low_at }}><summary style="font-weight:700;cursor:pointer">More: type, color, collection, where it is</summary>
+  <details {{ 'open' if kind != 'fabric' or f.fq or f.low_at }}><summary style="font-weight:700;cursor:pointer">More: designer, collection, color, where it is</summary>
     <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
       <label>Type <select name="kind">{% for k, label in SHELF_KINDS %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }}</option>{% endfor %}</select></label>
       <label>Color <input type="text" name="color" value="{{ f.color or '' }}" maxlength="80"></label>
-      <label>Collection <input type="text" name="collection" value="{{ f.collection if f else (sticky.collection or '') }}" maxlength="80"></label>
+      <label>Designer <input type="text" name="designer" value="{{ f.designer if f else (sticky.designer or '') }}" maxlength="80" list="designers"></label>
+      <label>Collection <input type="text" name="collection" value="{{ f.collection if f else (sticky.collection or '') }}" maxlength="80" list="collections"></label>
+      <datalist id="designers">{% for v in designers %}<option value="{{ v }}">{% endfor %}</datalist><datalist id="collections">{% for v in collections %}<option value="{{ v }}">{% endfor %}</datalist>
       <label>Vendor <input type="text" name="vendor" value="{{ f.vendor if f else (sticky.vendor or '') }}" maxlength="80"></label>
       <label>Shelf spot <input type="text" name="spot" value="{{ f.spot if f else (sticky.spot or '') }}" maxlength="80" placeholder="Shelf B2"></label>
       <label data-show-for="kind:fabric">Precut fat quarters of it (besides the yardage) <input type="text" name="fq" value="{{ f.fq or '' }}" inputmode="numeric" placeholder="0"></label>
       <label>Tell me when it's down to <input type="text" name="low_at" value="{{ f.low_at or '' }}" inputmode="decimal" placeholder="leave blank for no mark"></label>
-      <div class="muted">Type, collection, vendor and shelf spot stay filled in for the next one, so a whole shelf goes quickly.</div>
+      <div class="muted">Designer, collection, vendor and shelf spot stay filled in for the next one, so a whole shelf goes quickly.</div>
     </div>
   </details>
   <button class="btn big">Save and add the next one</button>

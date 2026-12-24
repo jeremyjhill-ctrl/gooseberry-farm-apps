@@ -255,17 +255,21 @@ check("Emily's shop still says the farm takes payments", "Payments are handled b
 
 # ---------------------------------------------------------------- opening stock: the phone screen
 page = body(kelly.get("/admin/shelf/add"))
-check("the phone screen asks for a photo, name, yards and cost", all(w in page for w in ("Take a photo", 'name="name"', 'name="qty"', "What did it cost?", "Save and add the next one")))
+check("the phone screen asks for a photo, name, yards and cost", all(w in page for w in ("Add a photo", 'name="name"', 'name="qty"', "What did it cost?", "Save and add the next one")))
+check("the photo can be taken now or picked from the phone's pictures (the camera isn't forced)", 'type="file" accept="image/*"' in page and "capture" not in page
+      and "capture" not in body(kelly.get("/admin/shelf/add")))
 check("an empty shelf offers a first fabric, and no made-up ones", "Nothing on the shelf yet" in text(kelly.get("/admin/shelf")) and "Add your first fabric" in text(kelly.get("/admin/shelf"))
       and "practice" not in text(kelly.get("/admin/shelf")).lower())
 r = kelly.post("/admin/shelf/add", {"name": "Blue floral", "kind": "fabric", "qty": "3 1/2", "cost": "known", "cost_each": "6.50", "color": "Blue",
-                                    "collection": "Meadow Lane", "vendor": "Quilt Barn", "spot": "Shelf B2"})
+                                    "designer": "Ruth Hollis", "collection": "Meadow Lane", "vendor": "Quilt Barn", "spot": "Shelf B2"})
 blue = mid_of("Blue floral")
 check("a fabric is saved and the screen is ready for the next", loc(r).endswith("/admin/shelf/add") and "Saved: Blue floral · 3½ yd" in text(kelly.get("/admin/shelf/add")))
 check("3 1/2 yards at $6.50 is 35,000 units worth $22.75", stock(blue)["qty"] == 35000 and stock(blue)["value"] == 2275 and stock(blue)["cost"] == "known", stock(blue))
 check("it's one piece", [p["len"] for p in q("SELECT len FROM shelf_pieces WHERE material_id=?", blue)] == [35000])
 page = body(kelly.get("/admin/shelf/add"))
-check("collection, vendor and shelf spot stay filled in for the next one", 'value="Meadow Lane"' in page and 'value="Quilt Barn"' in page and 'value="Shelf B2"' in page and 'value="Blue"' not in page)
+check("designer, collection, vendor and shelf spot stay filled in for the next one", 'value="Ruth Hollis"' in page and 'value="Meadow Lane"' in page and 'value="Quilt Barn"' in page
+      and 'value="Shelf B2"' in page and 'value="Blue"' not in page)
+check("designers and collections already used are offered as she types", '<datalist id="designers"><option value="Ruth Hollis">' in page and '<datalist id="collections"><option value="Meadow Lane">' in page)
 check("it counts what's been added today", "1 added today" in page)
 kelly.post("/admin/shelf/add", {"name": "Old red print", "kind": "fabric", "qty": "2.25", "cost": "unknown", "cost_each": "", "spot": "Bin 4"})
 red = mid_of("Old red print")
@@ -291,13 +295,36 @@ check("a photo and its small list picture are kept", ph["photo"] and ph["thumb"]
 # ---------------------------------------------------------------- the shelf list
 lst = text(kelly.get("/admin/shelf"))
 check("the fabric shelf lists what's on hand", "Blue floral" in lst and "3½ yards" in lst and "Plus 8 fat quarters" in lst and "10 pieces" in lst, lst[:900])
-check("in her words: Cost you so much a yard", "Blue floral Cost you $6.50 a yard" in lst and "Cost you $1.00 each" in lst, lst[:900])
+check("in her words: Cost you so much a yard", "Blue floral Ruth Hollis · Meadow Lane Cost you $6.50 a yard" in lst and "Cost you $1.00 each" in lst, lst[:900])
 check("it shows what was paid for what's here, and how much has no cost", "11¾ yards of 4 fabrics, and 8 fat quarters" in lst and "$74.75 paid for what's here" in lst and "2 with no cost yet" in lst, lst[:500])
 check("low stock is marked", "Running low" in lst.split("matches")[1] and "Running low (1)" in lst)
 check("guesses and missing costs are marked", "Cost you $6.00 a yard (a guess)" in lst and "Cost not known yet" in lst)
-for find, yes, no in (("blue", "Blue floral", "Green dots"), ("bin 4", "Old red print", "Blue floral"), ("meadow", "Blue floral", "Kit box"), ("quilt barn b2", "Blue floral", "Old red print")):
-    t = text(kelly.get("/admin/shelf?q=" + find.replace(" ", "+")))
-    check("search finds by name, color, collection, vendor or spot: " + find, yes in t and no not in t, t[:300])
+for find, yes, no in (("blue", "Blue floral", "Green dots"), ("bin 4", "Old red print", "Blue floral"), ("meadow", "Blue floral", "Kit box"), ("quilt barn b2", "Blue floral", "Old red print"),
+                      ("hollis", "Blue floral", "Green dots")):
+    t = text(kelly.get("/admin/shelf?q=" + find.replace(" ", "+"))).split("matches")[-1]
+    check("search finds by name, color, designer, collection, vendor or spot: " + find, yes in t and no not in t, t[:300])
+
+
+def order_of(query):
+    """The fabric names on the shelf page, top to bottom."""
+    return re.findall(r'<h3><a href="[^"]+">([^<]+)</a></h3>', body(kelly.get("/admin/shelf" + query)))
+
+
+kelly.post("/admin/shelf/add", {"name": "Zinnia stripe", "qty": "9", "cost": "unknown", "designer": "Ada Winter", "collection": "Garden Gate"})
+kelly.post("/admin/shelf/add", {"name": "Aster check", "qty": "1/2", "cost": "unknown", "designer": "Ruth Hollis", "collection": "Garden Gate"})
+check("the shelf sorts by name unless asked", order_of("")[:2] == ["Aster check", "Blue floral"], order_of(""))
+check("...by designer, with the ones that have none last", order_of("?sort=designer")[:3] == ["Zinnia stripe", "Aster check", "Blue floral"] and order_of("?sort=designer")[-1] not in ("Zinnia stripe", "Aster check", "Blue floral"), order_of("?sort=designer"))
+check("...by collection", order_of("?sort=collection")[:3] == ["Aster check", "Zinnia stripe", "Blue floral"], order_of("?sort=collection"))
+check("...by most or least on the shelf, or newest", order_of("?sort=most&kind=fabric")[0] == "Zinnia stripe" and order_of("?sort=least&kind=fabric")[0] == "Aster check" and order_of("?sort=newest")[0] == "Aster check",
+      (order_of("?sort=most&kind=fabric"), order_of("?sort=least&kind=fabric"), order_of("?sort=newest")))
+check("one designer's fabrics, or one collection's", order_of("?designer=Ruth+Hollis") == ["Aster check", "Blue floral"] and order_of("?collection=Garden+Gate") == ["Aster check", "Zinnia stripe"]
+      and order_of("?designer=Ruth+Hollis&collection=Garden+Gate") == ["Aster check"], (order_of("?designer=Ruth+Hollis"), order_of("?collection=Garden+Gate")))
+pick = body(kelly.get("/admin/shelf"))
+check("the shelf offers each designer and collection to pick from", '<option value="Ada Winter"' in pick and '<option value="Ruth Hollis"' in pick and '<option value="Garden Gate"' in pick and '<option value="Meadow Lane"' in pick)
+check("a sort that isn't one is ignored", order_of("?sort=;drop")[:1] == ["Aster check"])
+for name in ("Zinnia stripe", "Aster check"):
+    kelly.post("/admin/shelf/{}/remove".format(mid_of(name)))
+kelly.get("/admin/shelf")
 t = text(kelly.get("/admin/shelf?kind=packaging"))
 check("filter by type", "Kit box" in t and "Blue floral" not in t)
 t = text(kelly.get("/admin/shelf?only=low"))
@@ -372,9 +399,10 @@ check("...and what was Known stays Known", stock(blue)["cost"] == "known" and st
 kelly.post("/admin/shelf/{}/cost".format(red), {"form": "yd", "cost": "unknown"})
 
 # ---------------------------------------------------------------- details, and taking something off the list
-kelly.post("/admin/shelf/{}".format(green), {"name": "Green polka dots", "kind": "fabric", "color": "Green", "collection": "", "vendor": "", "spot": "Shelf A", "low_at": "2 1/2"})
+kelly.post("/admin/shelf/{}".format(green), {"name": "Green polka dots", "kind": "fabric", "color": "Green", "designer": "Ada Winter", "collection": "", "vendor": "", "spot": "Shelf A", "low_at": "2 1/2"})
 g = q("SELECT * FROM shelf_materials WHERE id=?", green)[0]
-check("details can be changed", g["name"] == "Green polka dots" and g["low_at"] == 25000 and "shelf a" in g["search"] and "Green polka dots" in text(kelly.get("/admin/shelf?q=polka")))
+check("details can be changed, the designer too", g["name"] == "Green polka dots" and g["low_at"] == 25000 and "shelf a" in g["search"] and g["designer"] == "Ada Winter"
+      and order_of("?q=polka") == ["Green polka dots"] and order_of("?q=ada+winter") == ["Green polka dots"])
 r = kelly.post("/admin/shelf/{}".format(green), {"name": "Green polka dots", "kind": "notion"})
 check("a fabric with a count can't turn into pieces", r.status_code == 200 and "can't switch" in text(r) and q("SELECT unit FROM shelf_materials WHERE id=?", green)[0]["unit"] == "yd")
 kelly.post("/admin/shelf/{}/remove".format(mid_of("Photo fabric")))
@@ -383,7 +411,7 @@ check("something can be taken off the list, history kept", "Photo fabric" not in
 
 # ---------------------------------------------------------------- opening stock from a spreadsheet
 tpl = body(kelly.get("/admin/shelf/template.csv"))
-check("the template has the columns and example rows", "Name,Type,Color,Collection,Vendor,Shelf spot,Yards,Fat quarters,Pieces,Cost per yard or piece,Cost is,Low stock at" in tpl and "(example)" in tpl)
+check("the template has the columns and example rows", "Name,Type,Color,Designer,Collection,Vendor,Shelf spot,Yards,Fat quarters,Pieces,Cost per yard or piece,Cost is,Low stock at" in tpl and "(example)" in tpl)
 
 
 def upload(csv_text, name="stock.csv"):
@@ -393,17 +421,19 @@ def upload(csv_text, name="stock.csv"):
 n = len(q("SELECT id FROM shelf_materials"))
 r = upload(tpl)
 check("the template's example rows are skipped", "Added 0" in text(r) and len(q("SELECT id FROM shelf_materials")) == n, text(r)[:300])
-sheet = ("\ufeffName,Type,Color,Collection,Vendor,Shelf spot,Yards,Fat quarters,Pieces,Cost per yard or piece,Cost is,Low stock at\r\n"
-         "Sheet stripe,Fabric,Navy,Harbor,,C1,4 1/2,3,,7.00,Known,1\r\n"
-         "Sheet solid,,White,,,C1,12,,,5,estimated,\r\n"
-         "Sheet scrap,fabric,,,,,0.75,,,,,\r\n"
-         "Sheet zippers,Notions,,,,Drawer,,,24,0.50,Known,6\r\n"
-         "Blue floral,Fabric,,,,,9,,,1,Known,\r\n")
+sheet = ("\ufeffName,Type,Color,Designer,Collection,Vendor,Shelf spot,Yards,Fat quarters,Pieces,Cost per yard or piece,Cost is,Low stock at\r\n"
+         "Sheet stripe,Fabric,Navy,Nell Okafor,Harbor,,C1,4 1/2,3,,7.00,Known,1\r\n"
+         "Sheet solid,,White,,,,C1,12,,,5,estimated,\r\n"
+         "Sheet scrap,fabric,,,,,,0.75,,,,,\r\n"
+         "Sheet zippers,Notions,,,,,Drawer,,,24,0.50,Known,6\r\n"
+         "Blue floral,Fabric,,,,,,9,,,1,Known,\r\n")
 r = upload(sheet)
 stripe_m, solid_m, scrap_m, zip_m = (mid_of(x) for x in ("Sheet stripe", "Sheet solid", "Sheet scrap", "Sheet zippers"))
 check("a spreadsheet adds its rows", "Added 4" in text(r) and stock(stripe_m)["qty"] == 45000 and stock(stripe_m)["value"] == 3150 and stock(stripe_m, "fq")["value"] == 525
       and stock(solid_m)["cost"] == "estimated" and stock(zip_m, "pc")["qty"] == 24 and stock(zip_m, "pc")["value"] == 1200, text(r)[:300])
 check("a blank cost in the sheet is Unknown, never $0", stock(scrap_m)["cost"] == "unknown" and stock(scrap_m)["qty"] == 7500)
+check("the sheet's Designer column comes in, and is searchable", q("SELECT designer FROM shelf_materials WHERE id=?", stripe_m)[0]["designer"] == "Nell Okafor"
+      and order_of("?q=okafor") == ["Sheet stripe"])
 check("a name that's already on the shelf is skipped, not doubled", "Skipped 1" in text(r) and stock(blue)["qty"] == 390000)
 n = len(q("SELECT id FROM shelf_materials"))
 r = upload("Name,Type,Yards,Cost per yard or piece,Cost is\nGood one,Fabric,2,5,Known\nBad one,Fabric,two,5,Known\nWorse,Gadget,1,,\nNo cost,Fabric,1,,Known\n")

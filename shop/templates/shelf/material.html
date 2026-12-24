@@ -5,7 +5,7 @@
 {% block shelf %}
 <a href="{{ url_for('shelf_home') }}" style="font-weight:700;text-decoration:none">‹ Shelf</a>
 <div class="row" style="flex-wrap:nowrap;align-items:flex-start">{{ swatch(m) }}
-  <div><h1>{{ m.name }}</h1><div class="muted">{{ [KIND_NAMES[m.kind], m.color, m.collection, m.vendor, m.spot]|select|join(' · ') }}</div></div></div>
+  <div><h1>{{ m.name }}</h1><div class="muted">{{ [KIND_NAMES[m.kind], m.color, m.designer, m.collection, m.vendor, m.spot]|select|join(' · ') }}</div></div></div>
 {% for e in errors %}<div class="flash" style="border-color:var(--red)">{{ e }}</div>{% endfor %}
 <section class="card">
   <div class="row between"><h2>On the shelf</h2>{% if m.low %}<span class="tag red">Low: at or under {{ yards(m.low_at) ~ ' yd' if m.unit == 'yd' else m.low_at }}</span>{% endif %}</div>
@@ -55,7 +55,7 @@
     <label>Bought on <input type="date" name="bought_on" value="{{ today }}" required></label>
     <label style="grid-column:1 / -1">Vendor <input type="text" name="vendor" value="{{ m.vendor }}" maxlength="80"></label>
   </div>
-  <label class="camera" style="min-height:64px"><input type="file" accept="image/*" capture="environment" data-shelf-photo="receipt_data">
+  <label class="camera" style="min-height:64px"><input type="file" accept="image/*" data-shelf-photo="receipt_data">
     <span>Photo of the receipt (optional)</span><span class="again" hidden>Retake</span></label>
   <input type="hidden" name="receipt_data" value="">
   <button class="btn big">Add it to the shelf</button>
@@ -87,14 +87,16 @@
   <div class="grid" style="grid-template-columns:1fr 1fr">
     <label>Type <select name="kind">{% for k, label in SHELF_KINDS %}<option value="{{ k }}" {{ 'selected' if k == m.kind }}>{{ label }}</option>{% endfor %}</select></label>
     <label>Color <input type="text" name="color" value="{{ m.color }}" maxlength="80"></label>
-    <label>Collection <input type="text" name="collection" value="{{ m.collection }}" maxlength="80"></label>
+    <label>Designer <input type="text" name="designer" value="{{ m.designer }}" maxlength="80" list="designers"></label>
+    <label>Collection <input type="text" name="collection" value="{{ m.collection }}" maxlength="80" list="collections"></label>
+    <datalist id="designers">{% for v in designers %}<option value="{{ v }}">{% endfor %}</datalist><datalist id="collections">{% for v in collections %}<option value="{{ v }}">{% endfor %}</datalist>
     <label>Vendor <input type="text" name="vendor" value="{{ m.vendor }}" maxlength="80"></label>
     <label>Shelf spot <input type="text" name="spot" value="{{ m.spot }}" maxlength="80"></label>
     <label>Tell me when it's down to <input type="text" name="low_at" value="{{ (yards(m.low_at) if m.unit == 'yd' else m.low_at) if m.low_at is not none else '' }}" inputmode="decimal" placeholder="no mark"></label>
   </div>
   <label class="camera" style="min-height:{{ '180px' if m.photo else '90px' }}">{% if m.photo %}<img src="{{ url_for('photo', name=m.photo) }}" alt="">{% endif %}
-    <input type="file" accept="image/*" capture="environment" data-shelf-photo="photo_data" data-shelf-thumb="thumb_data">
-    <span {{ 'hidden' if m.photo }}>Take a photo</span><span class="again" {{ 'hidden' if not m.photo }}>Retake</span></label>
+    <input type="file" accept="image/*" data-shelf-photo="photo_data" data-shelf-thumb="thumb_data">
+    <span {{ 'hidden' if m.photo }}>Add a photo</span><span class="again" {{ 'hidden' if not m.photo }}>Change the photo</span></label>
   <input type="hidden" name="photo_data" value=""><input type="hidden" name="thumb_data" value="">
   <button class="btn">Save details</button>
 </form>

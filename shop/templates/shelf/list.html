@@ -11,15 +11,22 @@
 <a class="btn big" href="{{ url_for('shelf_add') }}">Add fabric</a>
 <form method="get" class="finds">
   <div class="row">
-    <label style="flex:1 1 200px">Find <input type="text" name="q" value="{{ q }}" placeholder="Name, color, collection or shelf spot" autocomplete="off"></label>
-    <label style="flex:0 1 170px">Kind <select name="kind"><option value="">Everything</option>{% for k, label in SHELF_KINDS %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }}</option>{% endfor %}</select></label>
+    <label style="flex:1 1 200px">Find <input type="text" name="q" value="{{ q }}" placeholder="Name, designer, collection, color or shelf spot" autocomplete="off"></label>
     {% if only %}<input type="hidden" name="only" value="{{ only }}">{% endif %}
     <button class="btn ghost">Find</button>
   </div>
+  <details {{ 'open' if kind or designer or collection or sort != 'name' }}><summary class="linkbtn" style="display:inline">Sort, or see one designer or collection</summary>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:10px">
+      <label>Sort by <select name="sort" onchange="this.form.submit()">{% for k, label in sorts %}<option value="{{ k }}" {{ 'selected' if k == sort }}>{{ label }}</option>{% endfor %}</select></label>
+      <label>Designer <select name="designer" onchange="this.form.submit()"><option value="">All designers</option>{% for v in designers %}<option value="{{ v }}" {{ 'selected' if v == designer }}>{{ v }}</option>{% endfor %}</select></label>
+      <label>Collection <select name="collection" onchange="this.form.submit()"><option value="">All collections</option>{% for v in collections %}<option value="{{ v }}" {{ 'selected' if v == collection }}>{{ v }}</option>{% endfor %}</select></label>
+      <label>Kind <select name="kind" onchange="this.form.submit()"><option value="">Everything</option>{% for k, label in SHELF_KINDS %}<option value="{{ k }}" {{ 'selected' if k == kind }}>{{ label }}</option>{% endfor %}</select></label>
+    </div>
+  </details>
   <div class="row" style="gap:8px">
-    <a class="pill {{ 'on' if not only }}" href="{{ url_for('shelf_home', q=q, kind=kind) }}">All</a>
-    <a class="pill {{ 'on' if only == 'low' }}" href="{{ url_for('shelf_home', q=q, kind=kind, only='low') }}">Running low ({{ t.low }})</a>
-    <a class="pill {{ 'on' if only == 'unknown' }}" href="{{ url_for('shelf_home', q=q, kind=kind, only='unknown') }}">No cost yet ({{ t.unknown }})</a>
+    <a class="pill {{ 'on' if not only }}" href="{{ url_for('shelf_home', **look) }}">All</a>
+    <a class="pill {{ 'on' if only == 'low' }}" href="{{ url_for('shelf_home', only='low', **look) }}">Running low ({{ t.low }})</a>
+    <a class="pill {{ 'on' if only == 'unknown' }}" href="{{ url_for('shelf_home', only='unknown', **look) }}">No cost yet ({{ t.unknown }})</a>
   </div>
 </form>
 {% if only == 'unknown' and t.unknown %}
@@ -34,6 +41,7 @@
   {% for m in items %}
   <li>{{ swatch(m) }}
     <div><h3><a href="{{ url_for('shelf_material', mid=m.id) }}">{{ m.name }}</a></h3>
+      {% if m.designer or m.collection %}<p>{{ [m.designer, m.collection]|select|join(' · ') }}</p>{% endif %}
       {% if m.cost_words %}<p>{{ m.cost_words }}</p>{% endif %}
       {% if m.fq %}<p>Plus {{ qty_text('fq', m.fq) }}</p>{% endif %}
       {% if m.unit == 'yd' and m.pieces > 1 %}<p>Longest piece {{ yds_words(m.longest) }}</p>{% endif %}
@@ -45,9 +53,9 @@
   {% else %}<li style="display:block"><p class="fine">Nothing matches. Try fewer letters, or <a href="{{ url_for('shelf_home') }}">see everything</a>.</p></li>{% endfor %}
 </ul>
 {% if pages > 1 %}<div class="pager">
-  {% if page > 1 %}<a class="btn ghost" href="{{ url_for('shelf_home', q=q, kind=kind, only=only, page=page - 1) }}">‹ Back</a>{% endif %}
+  {% if page > 1 %}<a class="btn ghost" href="{{ url_for('shelf_home', only=(only or none), page=page - 1, **look) }}">‹ Back</a>{% endif %}
   <span class="muted">Page {{ page }} of {{ pages }}</span>
-  {% if page < pages %}<a class="btn ghost" href="{{ url_for('shelf_home', q=q, kind=kind, only=only, page=page + 1) }}">Next ›</a>{% endif %}
+  {% if page < pages %}<a class="btn ghost" href="{{ url_for('shelf_home', only=(only or none), page=page + 1, **look) }}">Next ›</a>{% endif %}
 </div>{% endif %}
 <p class="fine"><a href="{{ url_for('shelf_purchases') }}">What's been bought</a> · <a href="{{ url_for('shelf_import') }}">Bring in a spreadsheet</a></p>
 {% else %}
