@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{# Threaded Pastures' front page: the patchwork hills, then what's for sale sorted the way Kelly thinks of it. #}
+{% from '_photo.html' import photo_box %}
+{% macro card(p) %}
+<a class="product tcard" href="{{ url_for('product', pid=p.id) }}">
+  <div class="pic">{{ photo_box(p) }}{% if p.left == 0 %}<b class="flag">{{ 'Sold' if p.one_of_a_kind else 'Sold out' }}</b>{% elif p.left == 1 and not p.hide_left %}<b class="flag">Only 1</b>{% elif p.hidden %}<b class="flag">Hidden</b>{% endif %}</div>
+  <h3>{{ p.name }}</h3><p>{{ money(p.price) }}</p>
+</a>
+{% endmacro %}
+{% block title %}{{ SS.intro }}{% endblock %}
+{% block wrapclass %}home{% endblock %}
+{% block body %}
+{% set groups = [('kits', 'Kits', 'Quilt kits', 'Cut, counted and ready to sew.', products|selectattr('shelf_kind', 'equalto', 'kit')|list),
+                 ('quilts', 'Quilts', 'Finished quilts', 'One of each, already bound.', products|selectattr('shelf_kind', 'equalto', 'quilt')|list),
+                 ('crochet', 'Crochet', 'Crochet', 'Made by Amanda.', products|selectattr('shelf_kind', 'equalto', 'crochet')|list),
+                 ('more', 'More', 'More from the shop', '', products|rejectattr('shelf_kind', 'in', ['kit', 'quilt', 'crochet'])|list)] %}
+{% set shown = groups|selectattr(4)|list %}
+<div class="hero"><img src="{{ url_for('static', filename='stores/' ~ STORE.key ~ '-hills.svg') }}" alt="" width="1200" height="520">
+  <div class="herotext"><h1>{{ SS.intro }}</h1></div></div>
+{% if shown|length > 1 %}<div class="jump">{% for id, short, title, line, items in shown %}<a href="#{{ id }}">{{ short }}</a>{% endfor %}</div>{% endif %}
+{% for pg in pages %}
+<section id="page-{{ pg.id }}"><div class="sechead"><h2>{{ pg.title }}</h2>{% if pg.intro %}<p>{{ pg.intro.split('\n\n')[0] }}</p>{% endif %}</div>
+  <div class="tgrid">{% for p in pg.products[:6] %}{{ card(p) }}{% endfor %}</div>
+  <a class="btn ghost" href="{{ url_for('page', slug=pg.slug) }}">See {{ pg.title }}</a></section>
+{% endfor %}
+{% for id, short, title, line, items in shown %}
+<section id="{{ id }}"><div class="sechead"><h2>{{ title }}</h2>{% if line %}<p>{{ line }}</p>{% endif %}</div>
+  <div class="tgrid{{ ' feat' if loop.first }}">{% for p in items %}{{ card(p) }}{% endfor %}</div></section>
+{% endfor %}
+{% if not pages and not products %}<section class="card"><p style="margin:0">Nothing's for sale just yet. Check back soon!</p></section>{% endif %}
+{% from "store/_about.html" import about_section %}{{ about_section(SS, STORE) }}
+{% endblock %}

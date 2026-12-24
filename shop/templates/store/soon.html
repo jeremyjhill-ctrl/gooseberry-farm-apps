@@ -3,11 +3,11 @@
 {% block wrapclass %}narrow{% endblock %}
 {% block nav %}{% endblock %}
 {% block body %}
-<section class="card" style="align-items:center;text-align:center;padding:28px 18px;gap:14px">
-  {% if STORE.logo %}<img src="{{ url_for('static', filename=STORE.logo) }}" width="960" height="595" alt="{{ SS.shop_name }}" style="width:420px;max-width:100%;height:auto">
-  {% else %}<h1>{{ SS.shop_name }}</h1>{% endif %}
-  <p style="margin:0;font-size:18px">{{ SS.intro }}</p>
-  <h2 style="color:var(--green)">Opening soon</h2>
+<section class="soon">
+  <img src="{{ url_for('static', filename='stores/' ~ STORE.key ~ '-star.svg') }}" alt="" width="348" height="348">
+  <h1>{{ SS.shop_name }}</h1>
+  <p class="big">{{ SS.intro }}</p>
+  <h2>Opening soon</h2>
   {% for para in (body or '').split('\n\n') %}<p class="muted" style="margin:0">{{ para }}</p>{% endfor %}
 </section>
 <p style="text-align:center;margin:0"><a href="{{ url_for('admin_home') }}" style="font-weight:700">{{ STORE.owner }}, sign in to your shop</a></p>

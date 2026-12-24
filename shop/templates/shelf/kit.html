@@ -1,97 +1,109 @@
 {% extends "shelf/base.html" %}
-{% from "shelf/_bits.html" import swatch, cost_tag %}
+{% from "shelf/_bits.html" import swatch, mini %}
 {% block title %}{{ p.name }}{% endblock %}
-{% set k = p.cost %}{% set rec = k.recipe %}
-{% macro place(title, ch, note) %}
-<div class="card">
-  <h3>{{ title }}</h3>
-  {% if not ch.price %}<div class="muted">No price yet.</div>
-  {% else %}
-  <div class="line"><span>Price</span><span>{{ usd(ch.price) }}</span></div>
-  <div class="line"><span>Fees <span class="muted">({{ note }})</span></span><span>− {{ usd(ch.fees) }}</span></div>
-  {% if k.state == 'unknown' %}
-  <div class="line"><span>Costs to make</span><span>{{ cost_tag('unknown') }}</span></div>
-  <div class="line keep"><span>You keep</span><span class="muted" style="font-size:15px">can't say yet</span></div>
-  {% elif k.state == 'none' %}
-  <div class="line keep"><span>After fees</span><span>{{ usd(ch.price - ch.fees) }}</span></div>
-  {% else %}
-  <div class="line"><span>Costs to make{% if k.state == 'estimated' %} {{ cost_tag('estimated') }}{% endif %}</span><span>− {{ usd(k.cents) }}</span></div>
-  <div class="line keep"><span>You keep</span><span class="{{ 'minus' if ch.keeps < 0 }}">{{ usd(ch.keeps) }} <small>{{ ch.margin }}%</small></span></div>
-  {% endif %}
-  {% if ch.target_price %}<div class="muted">To keep {{ c.shelf_target }}%, price it at <b>{{ usd(ch.target_price) }}</b>.</div>{% endif %}
-  {% endif %}
-</div>
-{% endmacro %}
+{% block wrapclass %}narrow{% endblock %}
+{% set k = p.cost %}{% set rec = k.recipe %}{% set thing = 'kit' if p.shelf_kind in ('kit', '') and rec.lines else 'one' %}
 {% block shelf %}
-<a href="{{ url_for('shelf_kits') }}" style="font-weight:700;text-decoration:none">‹ Kits &amp; pricing</a>
-<div class="row between"><h1>{{ p.name }}</h1><a href="{{ url_for('admin_product', pid=p.id) }}">Edit the name, price and photo</a></div>
+<a class="crumb" href="{{ url_for('shelf_kits') }}">‹ Kits</a>
+<div class="kithead">{{ mini(p) }}
+  <div><h1>{{ p.name }}</h1><p>{{ 'Not showing in the shop yet' if p.hidden else 'In the shop' }} · <a href="{{ url_for('admin_product', pid=p.id) }}">name and photo</a></p></div></div>
 
-{% if k.state == 'unknown' %}<div class="warn" role="alert"><b>Some of the cost is unknown, so there's no margin to show yet.</b> Unknown is never counted as $0.
-  Say what {% for n in k.unknown %}<b>{{ n }}</b>{{ ', ' if not loop.last }}{% endfor %} cost (open it on the Shelf), even as an estimate.</div>
-{% elif k.state == 'estimated' %}<div class="warn"><b>Part of this cost is an estimate:</b> {{ k.estimated|join(', ') }}. What you keep is only as good as those guesses.</div>{% endif %}
-
-<div class="chan">
-  {{ place('On Etsy', p.etsy, c.shelf_etsy_pct ~ '% + ' ~ usd(c.shelf_etsy_fixed)) }}
-  {{ place('On your own site', p.site, c.shelf_site_pct ~ '% + ' ~ usd(c.shelf_site_fixed)) }}
-</div>
-
-<section class="card lines">
-  <div class="row between"><h2>What goes in one</h2>
-    {% if rec.lines %}<span>{% if k.state == 'unknown' %}<span class="muted">so far</span> <b>{{ usd(half_up(k.known_part + k.labor)) }}</b> <span class="muted">+ unknown</span>{% else %}<span class="muted">Costs to make</span> <b style="font-size:20px">{{ usd(k.cents) }}</b>{% endif %}</span>{% endif %}</div>
-  {% for l in k.lines %}
-  <div class="l">{{ swatch(l) }}
-    <span class="mid"><a href="{{ url_for('shelf_material', mid=l.material_id) }}"><b>{{ l.name }}</b></a>
-      <div>{{ l.words }}{% if l.form == 'yd' and l.cut != 'yd' %} <span class="muted">= {{ yards(l.need) }} yd</span>{% elif l.cut == 'yd' and l.need != l.qty %} <span class="muted">= {{ yards(l.need) }} yd with waste</span>{% endif %}</div>
-      <div class="muted">On the shelf: {{ qty_text(l.form, l.have) }}{% if l.have < l.need %} <span class="tag red">Short</span>{% endif %}</div></span>
-    <span class="num">{% if l.cents is none %}{{ cost_tag('unknown') }}{% else %}<b>{{ usd(l.cents) }}</b>{% if l.state == 'estimated' %}<div>{{ cost_tag('estimated') }}</div>{% endif %}{% endif %}
-      <form method="post" action="{{ url_for('shelf_kit_line_remove', pid=p.id, lid=l.id) }}"><button class="linkbtn" style="font-size:13px">Remove</button></form></span>
-  </div>
-  {% else %}<p class="muted" style="margin:0">No recipe yet. Add each fabric and supply that goes into one, below.{% if rec.flat_cost is not none %} For now it uses the cost typed in under “Other settings”.{% endif %}</p>{% endfor %}
+<section class="panel">
+  <h2>What one {{ thing }} costs you</h2>
   {% if rec.lines %}
-  <div class="muted" style="border-top:1px solid #EEEFE8;padding-top:10px">
-    {% if k.yards %}{{ yards(k.yards) }} yd of fabric in each one{{ ' (with ' ~ waste_text(rec.waste_bp) ~ '% waste)' if rec.waste_bp }}. {% endif %}
-    {% if c.shelf_labor_on and rec.labor_minutes %}Your time: {{ rec.labor_minutes }} minutes = {{ usd(half_up(k.labor)) }}. {% elif not c.shelf_labor_on %}Your time isn't counted. {% endif %}
-    {% if can_make is not none %}<br><b>Enough on the shelf to make {{ can_make }}{{ '+' if can_make >= 200 }} more.</b>{% for s in short %} {{ s.name }} {{ s.words }}.{% endfor %}{% endif %}
-  </div>{% endif %}
+  <ul class="recipe">
+    {% for l in k.lines %}
+    <li><span class="sws">{{ swatch(l) }}</span>
+      <div><b>{{ l.name }}</b><p>{{ l.sub }}{% if l.state == 'estimated' %} (a guess){% endif %}{% if l.have < l.need %} · <span class="bad">short on the shelf</span>{% endif %}</p></div>
+      <span>{% if l.cents is none %}<span class="bad">?</span>{% else %}{{ usd(l.cents) }}{% endif %}</span></li>
+    {% endfor %}
+    {% if c.shelf_labor_on and rec.labor_minutes %}<li><span class="sws"></span><div><b>Your time</b><p>{{ rec.labor_minutes }} minutes at {{ usd(c.shelf_labor_rate) }} an hour</p></div><span>{{ usd(half_up(k.labor)) }}</span></li>{% endif %}
+    <li class="tot"><div><b>True cost of a {{ thing }}</b></div>{% if k.state == 'unknown' %}<b class="bad">?</b>{% else %}<b>{{ usd(k.cents) }}</b>{% endif %}</li>
+  </ul>
+  {% if k.state == 'unknown' %}<p class="note" style="margin-top:10px">There's no cost yet for {% for n in k.unknown %}<b>{{ n }}</b>{{ ', ' if not loop.last }}{% endfor %}, so there's no true cost to show. It's never counted as free. The rest comes to {{ usd(half_up(k.known_part + k.labor)) }} so far. Open it on the Fabric shelf and say what it cost, even as a best guess.</p>
+  {% elif k.state == 'estimated' %}<p class="fine">Part of this is a best guess: {{ k.estimated|join(', ') }}.</p>{% endif %}
+  {% else %}
+  <p>{% if rec.flat_cost is not none %}There's no recipe, so it uses the cost you typed in: <b>{{ usd(rec.flat_cost) }}</b>.{% else %}No recipe yet. List the fabric and supplies that go into one, and the cost works itself out.{% endif %}</p>
+  {% endif %}
+  <form method="post" action="{{ url_for('shelf_time') }}"><input type="hidden" name="back" value="{{ url_for('shelf_kit', pid=p.id) }}">
+    <label class="toggle"><input type="checkbox" name="on" value="1" {{ 'checked' if c.shelf_labor_on }} onchange="this.form.submit()"><i aria-hidden="true"></i><span>Count your own time too</span></label>
+    <noscript><button class="btn ghost">Save</button></noscript></form>
+  <details {{ 'open' if not rec.lines }} id="add"><summary>Change what goes in</summary>
+    <div class="editlines">{% for l in k.lines %}<div class="l"><span>{{ l.name }}: {{ l.words }}</span>
+      <form method="post" action="{{ url_for('shelf_kit_line_remove', pid=p.id, lid=l.id) }}"><button class="linkbtn">Take out</button></form></div>{% endfor %}</div>
+    <form method="post" action="{{ url_for('shelf_kit_line', pid=p.id) }}" data-shows autocomplete="off" style="display:flex;flex-direction:column;gap:12px;margin-top:12px;color:var(--ink)">
+      <div class="finder" data-url="{{ url_for('shelf_find') }}">
+        <label>Add a fabric or supply <input type="text" name="find" placeholder="Start typing its name" autocomplete="off"></label>
+        <div class="found" hidden></div>
+      </div>
+      <input type="hidden" name="material_id" value=""><input type="hidden" name="unit" value="">
+      <div data-show-for="unit:yd" style="display:flex;flex-direction:column;gap:6px"><b>How is it cut?</b>
+        <div class="pills">
+          <label><input type="radio" name="cut" value="yd" checked> Yards</label>
+          <label><input type="radio" name="cut" value="fq"> Fat quarters</label>
+          <label><input type="radio" name="cut" value="f8"> Fat eighths</label>
+          <label><input type="radio" name="cut" value="strip"> Strips</label>
+        </div></div>
+      <div data-show-for="unit:yd">
+        <label data-show-for="cut:yd">Yards in each one <input type="text" name="yards" inputmode="decimal" placeholder="3 1/4"></label>
+        <div class="grid" style="grid-template-columns:1fr 1fr" data-show-for="cut:fq f8 strip">
+          <label>How many <input type="text" name="count" inputmode="numeric" placeholder="12"></label>
+          <label data-show-for="cut:strip">How wide (inches) <input type="text" name="width" inputmode="decimal" placeholder="2 1/2"></label>
+          <label data-show-for="cut:fq">Taken from <select name="source"><option value="yd">Cut from the yardage</option><option value="fq">My precut fat quarters</option></select></label>
+        </div>
+      </div>
+      <label data-show-for="unit:pc">How many in each one <input type="text" name="count" inputmode="numeric" placeholder="1"></label>
+      <button class="btn ghost" style="align-self:flex-start">Add it</button>
+      <p class="fine" style="margin:0">A yards cut comes off the bolt in one piece. A fat quarter is ¼ yard and a fat eighth is ⅛ yard. Strips are how many × how wide ÷ 36.</p>
+    </form>
+  </details>
 </section>
 
-<form method="post" action="{{ url_for('shelf_kit_line', pid=p.id) }}" class="card" id="add" data-shows autocomplete="off">
-  <h2>Add to the recipe</h2>
-  <div class="finder" data-url="{{ url_for('shelf_find') }}">
-    <label>What goes in? <input type="text" name="find" placeholder="Start typing a fabric or supply" autocomplete="off"></label>
-    <div class="found" hidden></div>
-  </div>
-  <input type="hidden" name="material_id" value=""><input type="hidden" name="unit" value="">
-  <div data-show-for="unit:yd" style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">How is it cut?</b>
-    <div class="pills">
-      <label><input type="radio" name="cut" value="yd" checked> Yards</label>
-      <label><input type="radio" name="cut" value="fq"> Fat quarters</label>
-      <label><input type="radio" name="cut" value="f8"> Fat eighths</label>
-      <label><input type="radio" name="cut" value="strip"> Strips</label>
-    </div></div>
-  <div data-show-for="unit:yd">
-    <label data-show-for="cut:yd">Yards in each one <input type="text" name="yards" inputmode="decimal" placeholder="3 1/4"></label>
-    <div class="grid" style="grid-template-columns:1fr 1fr" data-show-for="cut:fq f8 strip">
-      <label>How many <input type="text" name="count" inputmode="numeric" placeholder="12"></label>
-      <label data-show-for="cut:strip">How wide (inches) <input type="text" name="width" inputmode="decimal" placeholder="2 1/2"></label>
-      <label data-show-for="cut:fq">Taken from <select name="source"><option value="yd">Cut from the yardage</option><option value="fq">My precut fat quarters</option></select></label>
-    </div>
-  </div>
-  <label data-show-for="unit:pc">How many in each one <input type="text" name="count" inputmode="numeric" placeholder="1"></label>
-  <button class="btn" style="align-self:flex-start">Add it</button>
-  <div class="muted">A yards cut comes off as one piece. A fat quarter is ¼ yard, a fat eighth is ⅛ yard, and strips are counted across the width (how many × how wide ÷ 36).</div>
-</form>
+{% if rec.lines %}
+<section class="panel">
+  <h2>Make kits</h2>
+  {% if can_make %}<p>There's fabric for {{ can_make }}{{ '+' if can_make >= 200 }} more.{% if runs_out %} {{ runs_out }} runs out first.{% endif %}</p>
+  {% else %}<p>You're short for another one.{% for s in short %} {{ s.name }} {{ s.words }}.{% endfor %}</p>
+  <a class="btn ghost" href="{{ url_for('shelf_home') }}" style="margin-top:12px">Go to the fabric shelf</a>{% endif %}
+  <p class="fine">Each one takes {{ yds_words(k.yards) }} off the shelf{{ ' (with ' ~ waste_text(rec.waste_bp) ~ '% for waste)' if rec.waste_bp }}.</p>
+</section>
+{% endif %}
 
-<form method="post" class="card" id="other">
-  <h2>Other settings</h2>
-  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
-    <label>Waste to allow (%) <input type="text" name="waste" inputmode="decimal" value="{{ waste_text(rec.waste_bp) }}"></label>
-    <label>Price on Etsy <input type="text" name="etsy_price" inputmode="decimal" value="{{ '%d.%02d'|format(rec.etsy_price // 100, rec.etsy_price % 100) if rec.etsy_price is not none else '' }}" placeholder="same as your site ({{ usd(p.price_cents) }})"></label>
+<section class="panel" id="price">
+  <h2>Your price</h2>
+  <form method="post" action="{{ url_for('shelf_price', pid=p.id) }}" class="pricerow">
+    <button class="pm" name="step" value="down" aria-label="One dollar less">−</button>
+    <label><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Price in dollars</span><b>$</b><input type="text" name="price" inputmode="decimal" autocomplete="off" value="{{ '%d.%02d'|format(p.price_cents // 100, p.price_cents % 100) }}" onchange="this.form.submit()"></label>
+    <button class="pm" name="step" value="up" aria-label="One dollar more">+</button>
+    <noscript><button class="btn ghost" style="min-height:54px">Save</button></noscript>
+  </form>
+  {% set know = k.state not in ('unknown', 'none') %}
+  <table class="keeps"><thead><tr><td></td><th scope="col">On Etsy</th><th scope="col">Your site</th></tr></thead><tbody>
+    <tr><th scope="row">Price</th><td>{{ usd(p.etsy.price) }}</td><td>{{ usd(p.site.price) }}</td></tr>
+    <tr><th scope="row">The {{ thing if thing == 'kit' else 'cost to make it' }}</th>{% if know %}<td>{{ usd(-k.cents) }}</td><td>{{ usd(-k.cents) }}</td>{% else %}<td class="bad">?</td><td class="bad">?</td>{% endif %}</tr>
+    <tr><th scope="row">Selling fees</th><td>{{ usd(-p.etsy.fees) if p.etsy.fees is not none }}</td><td>{{ usd(-p.site.fees) if p.site.fees is not none }}</td></tr>
+    <tr class="keep"><th scope="row">You keep</th>{% if know %}<td class="{{ 'bad' if p.etsy.keeps < 0 }}">{{ usd(p.etsy.keeps) }}</td><td class="{{ 'bad' if p.site.keeps < 0 }}">{{ usd(p.site.keeps) }}</td>{% else %}<td class="bad">?</td><td class="bad">?</td>{% endif %}</tr>
+  </tbody></table>
+  {% if know %}
+  <p class="gain">{% if p.site.keeps > p.etsy.keeps %}That's <b>{{ usd(p.site.keeps - p.etsy.keeps) }} more</b> from each one sold on your own site.{% endif %}
+    You keep {{ p.etsy.margin }}% on Etsy and {{ p.site.margin }}% on your site.</p>
+  {% if p.etsy.target_price and p.site.target_price %}<p class="fine">To keep {{ c.shelf_target }}%, it would sell for {{ usd(p.etsy.target_price) }} on Etsy or {{ usd(p.site.target_price) }} on your site.</p>{% endif %}
+  {% elif k.state == 'unknown' %}<p class="gain bad">What you keep can't be worked out until every cost is in.</p>
+  {% else %}<p class="gain">After fees you'd have {{ usd(p.etsy.price - p.etsy.fees) }} on Etsy and {{ usd(p.site.price - p.site.fees) }} on your site, before what it cost you.</p>{% endif %}
+  <details><summary>How the fees are figured</summary><p>Etsy: {{ c.shelf_etsy_pct }}% of the price, plus {{ usd(c.shelf_etsy_fixed) }} a sale. Your site: {{ c.shelf_site_pct }}% of the price plus {{ usd(c.shelf_site_fixed) }} for the card. Shipping and sales tax are left out, since the buyer pays those. <a href="{{ url_for('shelf_settings') }}">Change the fees</a></p></details>
+</section>
+
+<form method="post" class="panel" id="other">
+  <h2>About this one</h2>
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <label>What is it? <select name="shelf_kind">{% for key, label in PRODUCT_KINDS %}<option value="{{ key }}" {{ 'selected' if (p.shelf_kind or '') == key }}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Price on Etsy, if it's different <input type="text" name="etsy_price" inputmode="decimal" value="{{ '%d.%02d'|format(rec.etsy_price // 100, rec.etsy_price % 100) if rec.etsy_price is not none else '' }}" placeholder="same as your site"></label>
+    {% if rec.lines %}<label>Extra fabric to allow for waste (%) <input type="text" name="waste" inputmode="decimal" value="{{ waste_text(rec.waste_bp) }}"></label>
+    {% else %}<input type="hidden" name="waste" value="0"><label>What one costs you, if there's no recipe <input type="text" name="flat_cost" inputmode="decimal" value="{{ '%d.%02d'|format(rec.flat_cost // 100, rec.flat_cost % 100) if rec.flat_cost is not none else '' }}" placeholder="6.00"></label>{% endif %}
     {% if c.shelf_labor_on %}<label>Your time to make one (minutes) <input type="text" name="labor_minutes" inputmode="numeric" value="{{ rec.labor_minutes or '' }}" placeholder="45"></label>
     {% else %}<input type="hidden" name="labor_minutes" value="{{ rec.labor_minutes or 0 }}">{% endif %}
-    {% if not rec.lines %}<label>Cost to make one, if there's no recipe <input type="text" name="flat_cost" inputmode="decimal" value="{{ '%d.%02d'|format(rec.flat_cost // 100, rec.flat_cost % 100) if rec.flat_cost is not none else '' }}" placeholder="optional"></label>{% endif %}
+    <button class="btn ghost" style="align-self:flex-start">Save</button>
+    <p class="fine" style="margin:0">“What is it?” decides where it sits on the shop's front page: Quilt kits, Finished quilts or Crochet.</p>
   </div>
-  <button class="btn ghost" style="align-self:flex-start">Save</button>
-  <div class="muted">Waste adds a little extra to every fabric cut. {% if not c.shelf_labor_on %}Your time isn't counted as a cost; that's switched on under <a href="{{ url_for('shelf_settings') }}">Fees and labor</a>.{% endif %}</div>
 </form>
 {% endblock %}

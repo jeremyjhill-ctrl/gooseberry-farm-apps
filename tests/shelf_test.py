@@ -196,12 +196,15 @@ def sign_in(host, email, temp, own, app=None):
 # ---------------------------------------------------------------- her address, hidden to start
 guest = Person(HOST)
 r = guest.get("/")
-check("her address shows her name and 'Opening soon'", r.status_code == 200 and "Opening soon" in body(r) and "threadedpastures-logo.png" in body(r), text(r)[:300])
-check("...with a way for her to sign in, and no shop yet", "Kelly, sign in to your shop" in text(r) and "Cart" not in text(r))
+check("her address shows her name and 'Opening soon'", r.status_code == 200 and "Opening soon" in body(r) and "threadedpastures-star.svg" in body(r), text(r)[:300])
+check("...with a way for her to sign in, and nothing for sale yet", "Kelly, sign in to your shop" in text(r) and "Add to cart" not in text(r))
 check("it's also at /threadedpastures/ on the farm's address", "Opening soon" in body(Person(FARM).get("/" + KEY + "/")))
 check("and at the demo address", "Opening soon" in body(Person("demo.threadedpastures.com").get("/")))
-check("her logo and icon load", guest.get("/static/stores/threadedpastures-logo.png").status_code == 200 and guest.get("/static/stores/threadedpastures.svg").status_code == 200
-      and guest.get("/static/stores/threadedpastures-email.png").status_code == 200)
+check("her star, hills, icon, stylesheet and fonts load", all(guest.get("/static/" + f).status_code == 200 for f in (
+    "stores/threadedpastures-star.svg", "stores/threadedpastures-hills.svg", "stores/threadedpastures.svg", "stores/threadedpastures-email.png",
+    "stores/threadedpastures.css", "fonts/young-serif-latin-400-normal.woff2", "fonts/nunito-sans-latin-400-normal.woff2", "fonts/nunito-sans-latin-800-normal.woff2")))
+soon = body(r)
+check("a shopper's menu is The shop and Cart, with no Back room", "The shop" in text(r) and "Cart" in text(r) and "Back room" not in soon and "/admin/shelf" not in soon)
 check("nothing says the farm takes her payments", "Gooseberry" not in text(r), text(r)[:400])
 check("the farm's pages aren't on her address", guest.get("/book").status_code == 404 and guest.get("/shop/").status_code == 404)
 check("Charlotte's Threads still shows its own plain closed page", "isn't open just yet" in text(Person(EMILY_HOST).get("/")) and "Opening soon" not in body(Person(EMILY_HOST).get("/")))
@@ -213,8 +216,19 @@ emily = sign_in(EMILY_HOST, "emily@example.com", "temporary-pw-3", "emilys-own-w
 jer = Person(FARM)
 jer.post("/account/login", {"email": "jeremy@example.com", "password": "owner-password-1"})
 home = text(kelly.get("/admin"))
-check("Kelly's admin opens, with the Shelf and Kits", kelly.get("/admin").status_code == 200 and "Shelf" in home and "Kits & pricing" in home, home[:300])
+check("Kelly's back room opens: Fabric shelf, Kits, Sales and More", kelly.get("/admin").status_code == 200 and "The back room" in home
+      and all(w in home for w in ("Fabric shelf", "Kits", "Sales", "More")), home[:300])
 check("...a Sales tax page of her own, and no Money page", "Sales tax" in home and "Money" not in home and "owes" not in home, home[:400])
+front = body(kelly.get("/"))
+check("signed in, her menu has the Back room", "Back room" in front and "/admin/shelf" in front)
+check("her front page has the patchwork hills and her own words", "threadedpastures-hills.svg" in front and "Quilts, kits and fabric by the yard" in front)
+check("her pages use her own look and fonts, not the farm's", "stores/threadedpastures.css" in front and 'class="tp front"' in front and "fonts.googleapis" not in front
+      and 'class="tp back"' in body(kelly.get("/admin/shelf")))
+check("none of the demo's extras came along", not any(w in front + body(kelly.get("/admin/shelf")) + body(kelly.get("/admin/kits")) + soon
+                                                        for w in ("Demo shop", "Merry Christmas", "Four things to try", "pretend", "Pretend")))
+for who, name, path in ((emily, "Charlotte's Threads", "/"), (emily, "Charlotte's Threads admin", "/admin"), (jer, "the farm shop", "/shop/"), (jer, "the farm shop admin", "/shop/admin")):
+    b = body(who.get(path))
+    check("her look isn't on " + name, "threadedpastures" not in b and "Back room" not in b and 'class="tp' not in b and "Young Serif" not in b and "fonts.googleapis" in b, b[:200])
 check("Amanda gets in too", amanda.get("/admin/shelf").status_code == 200)
 for path in ("/admin", "/admin/products", "/admin/orders", "/admin/settings", "/admin/emails", "/admin/reports/sales-tax", "/admin/shelf", "/admin/shelf/add",
              "/admin/shelf/purchases", "/admin/shelf/import", "/admin/shelf/template.csv", "/admin/kits", "/admin/kits/settings", "/admin/shelf/find?q=a"):
@@ -242,7 +256,8 @@ check("Emily's shop still says the farm takes payments", "Payments are handled b
 # ---------------------------------------------------------------- opening stock: the phone screen
 page = body(kelly.get("/admin/shelf/add"))
 check("the phone screen asks for a photo, name, yards and cost", all(w in page for w in ("Take a photo", 'name="name"', 'name="qty"', "What did it cost?", "Save and add the next one")))
-check("an empty shelf offers a first fabric and practice fabrics", "Nothing on the shelf yet" in text(kelly.get("/admin/shelf")) and "practice fabrics" in text(kelly.get("/admin/shelf")))
+check("an empty shelf offers a first fabric, and no made-up ones", "Nothing on the shelf yet" in text(kelly.get("/admin/shelf")) and "Add your first fabric" in text(kelly.get("/admin/shelf"))
+      and "practice" not in text(kelly.get("/admin/shelf")).lower())
 r = kelly.post("/admin/shelf/add", {"name": "Blue floral", "kind": "fabric", "qty": "3 1/2", "cost": "known", "cost_each": "6.50", "color": "Blue",
                                     "collection": "Meadow Lane", "vendor": "Quilt Barn", "spot": "Shelf B2"})
 blue = mid_of("Blue floral")
@@ -275,10 +290,11 @@ check("a photo and its small list picture are kept", ph["photo"] and ph["thumb"]
 
 # ---------------------------------------------------------------- the shelf list
 lst = text(kelly.get("/admin/shelf"))
-check("the shelf lists what's on hand", "Blue floral" in lst and "3½ yd" in lst and "5 yd + 8 fat quarters" in lst.replace("  ", " ") and "10 pieces" in lst, lst[:600])
-check("it shows what the shelf cost, and how much is unknown", "$74.75" in lst and "plus 2 with cost unknown" in lst, lst[:500])
-check("low stock is marked", "Low" in lst and "Running low (1)" in lst)
-check("estimates and unknowns are marked", "Estimated" in lst and "Cost unknown" in lst)
+check("the fabric shelf lists what's on hand", "Blue floral" in lst and "3½ yards" in lst and "Plus 8 fat quarters" in lst and "10 pieces" in lst, lst[:900])
+check("in her words: Cost you so much a yard", "Blue floral Cost you $6.50 a yard" in lst and "Cost you $1.00 each" in lst, lst[:900])
+check("it shows what was paid for what's here, and how much has no cost", "11¾ yards of 4 fabrics, and 8 fat quarters" in lst and "$74.75 paid for what's here" in lst and "2 with no cost yet" in lst, lst[:500])
+check("low stock is marked", "Running low" in lst.split("matches")[1] and "Running low (1)" in lst)
+check("guesses and missing costs are marked", "Cost you $6.00 a yard (a guess)" in lst and "Cost not known yet" in lst)
 for find, yes, no in (("blue", "Blue floral", "Green dots"), ("bin 4", "Old red print", "Blue floral"), ("meadow", "Blue floral", "Kit box"), ("quilt barn b2", "Blue floral", "Old red print")):
     t = text(kelly.get("/admin/shelf?q=" + find.replace(" ", "+")))
     check("search finds by name, color, collection, vendor or spot: " + find, yes in t and no not in t, t[:300])
@@ -287,7 +303,7 @@ check("filter by type", "Kit box" in t and "Blue floral" not in t)
 t = text(kelly.get("/admin/shelf?only=low"))
 check("filter: running low", "Green dots" in t and "Blue floral" not in t)
 t = text(kelly.get("/admin/shelf?only=unknown"))
-check("filter: cost unknown", "Old red print" in t and "Blue floral" not in t and "Estimate them all" in t)
+check("filter: cost unknown", "Old red print" in t and "Blue floral" not in t and "Use it for all of them" in t)
 check("the recipe's fabric picker finds as she types", [m["name"] for m in kelly.get("/admin/shelf/find?q=blu").get_json()] == ["Blue floral"])
 
 # ---------------------------------------------------------------- purchases and the average cost
@@ -409,59 +425,74 @@ kelly.post("/admin/products/new?kind=item", {"name": "Test kit", "price": "95", 
 kit = q("SELECT id FROM shop_products WHERE name='Test kit'")[0]["id"]
 K = "/admin/kits/{}".format(kit)
 t = text(kelly.get(K))
-check("a product with no recipe shows its price after fees and nothing made up", "No recipe yet" in t and "After fees" in t and "You keep" not in t, t[:500])
+check("a product with no recipe shows its price after fees and nothing made up", "No recipe yet" in t and "After fees you'd have $85.52 on Etsy and $91.94 on your site" in t
+      and "You keep ? ?" in t, t[t.find("Your price"):][:500])
 kelly.post(K + "/lines", {"material_id": tf, "cut": "yd", "yards": "3.25"})
 kelly.post(K + "/lines", {"material_id": tf, "cut": "fq", "count": "12", "source": "yd"})
 kelly.post(K + "/lines", {"material_id": tf, "cut": "yd", "yards": "5/8"})
 kelly.post(K + "/lines", {"material_id": tp, "count": "1"})
 kelly.post(K + "/lines", {"material_id": tl, "count": "1"})
 t = text(kelly.get(K))
-check("TEST: labor off, the kit costs $47.69", "Costs to make $47.69" in t, t[:700])
-check("each kit takes 6 7/8 yards", "6⅞ yd of fabric in each one" in t and "12 fat quarters (cut from yardage) = 3 yd" in t)
+check("TEST: labor off, the kit costs $47.69", "True cost of a kit $47.69" in t and "What one kit costs you" in t, t[:900])
+check("each kit takes 6 7/8 yards", "Each one takes 6⅞ yards off the shelf" in t and "12 fat quarters, 3 yards at $6.50" in t and "3¼ yards at $6.50 $21.13" in t and "⅝ yard at $6.50 $4.06" in t, t[:900])
 con = con_for()
 check("TEST: making 2 uses 13.75 yards", shelf.yards_for(con, kit, 2) == 137500 and shelf.yards(shelf.yards_for(con, kit, 2)) == "13¾", shelf.yards_for(con, kit, 2))
 c0 = dict(shelf.DEFAULTS)
 check("...and the exact cost is $47.6875 before rounding", shelf.kit_cost(con, kit, c0)["total"] == Fraction(476875, 100))
 con.close()
-check("labor isn't counted to start with", "Your time isn't counted" in t and 'type="hidden" name="labor_minutes"' in body(kelly.get(K)))
-check("Etsy and her own site are side by side", "On Etsy" in t and "On your own site" in t)
+check("her time isn't counted to start with: the switch is off", "Count your own time too" in t and 'name="on" value="1"  onchange' in body(kelly.get(K))
+      and 'type="hidden" name="labor_minutes"' in body(kelly.get(K)) and "Your time 45" not in t)
+check("Etsy and her own site are side by side", "On Etsy Your site Price $95.00 $95.00 The kit −$47.69 −$47.69" in t, t[t.find("Your price"):][:400])
 # $95: Etsy keeps 9.5% + 45 cents = $9.48. Her site 2.9% + 30 cents = $3.06.
-check("what she keeps on Etsy, in dollars and percent", "Fees (9.5% + $0.45) − $9.48" in t and "You keep $37.83 39.8%" in t, t[:900])
-check("what she keeps on her own site", "Fees (2.9% + $0.30) − $3.06" in t and "You keep $44.25 46.6%" in t, t[:900])
-check("the price that reaches her target margin", "To keep 50%, price it at $118.86" in t and "To keep 50%, price it at $101.89" in t, t[:900])
-check("enough on the shelf to make 2 more (the third 3 1/4 yd cut wouldn't fit)", "Enough on the shelf to make 2 more" in t, t[600:1300])
+check("what she keeps, in dollars", "Selling fees −$9.48 −$3.06 You keep $37.83 $44.25" in t, t[t.find("Your price"):][:500])
+check("...and percent, and what her own site gains her", "That's $6.42 more from each one sold on your own site. You keep 39.8% on Etsy and 46.6% on your site." in t, t[t.find("You keep"):][:400])
+check("the price that reaches her target margin", "To keep 50%, it would sell for $118.86 on Etsy or $101.89 on your site." in t, t[t.find("You keep"):][:500])
+check("fabric for 2 more (the third 3 1/4 yard cut wouldn't fit), and what runs out first", "Make kits There's fabric for 2 more. Test fabric runs out first." in t, t[t.find("Make kits"):][:300])
 lt = text(kelly.get("/admin/kits"))
-check("the kits list shows cost and both margins", "Test kit" in lt and "$47.69" in lt and "$37.83" in lt and "$44.25" in lt, lt[:500])
+check("the kits list: Costs you, Sells for, You keep", "Test kit Fabric for 2 more Costs you $47.69 Sells for $95.00 You keep $44.25" in lt, lt[:700])
 
-kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "50",
-                                    "shelf_labor_on": "1", "shelf_labor_rate": "15.00"})
-kelly.post(K, {"waste": "0", "labor_minutes": "45", "etsy_price": "", "flat_cost": ""})
+r = kelly.post("/admin/kits/time", {"on": "1", "back": "/admin/kits/{}".format(kit)})
+check("the 'Count your own time too' switch turns on and comes back to the kit", loc(r).endswith(K))
+kelly.post(K, {"waste": "0", "labor_minutes": "45", "etsy_price": "", "flat_cost": "", "shelf_kind": "kit"})
 t = text(kelly.get(K))
-check("TEST: with 45 minutes at $15 an hour, $58.94", "Costs to make $58.94" in t and "Your time: 45 minutes = $11.25" in t, t[:900])
-kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "50",
-                                    "shelf_labor_rate": "15.00"})
-check("turning labor back off goes back to $47.69", "Costs to make $47.69" in text(kelly.get(K)))
+check("TEST: with 45 minutes at $15 an hour, $58.94", "True cost of a kit $58.94" in t and "Your time 45 minutes at $15.00 an hour $11.25" in t, t[:900])
+check("the switch won't send her to another site", loc(kelly.post("/admin/kits/time", {"on": "1", "back": "//evil.example/"})).endswith("/admin/kits"))
+kelly.post("/admin/kits/time", {"back": K})
+check("turning her time back off goes back to $47.69", "True cost of a kit $47.69" in text(kelly.get(K)))
+kelly.post(K + "/price", {"price": "96.50"})
+check("the price can be typed on the kit page", q("SELECT price FROM shop_products WHERE id=?", kit)[0]["price"] == 96.5 and "$96.50" in text(kelly.get(K)))
+kelly.post(K + "/price", {"price": "96.50", "step": "up"})
+kelly.post(K + "/price", {"price": "97.50", "step": "down"})
+kelly.post(K + "/price", {"price": "97.50", "step": "down"})
+check("...or nudged a dollar at a time", q("SELECT price FROM shop_products WHERE id=?", kit)[0]["price"] == 96.5)
+kelly.post(K + "/price", {"price": "free"})
+kelly.post(K + "/price", {"price": "0"})
+check("a price that isn't a price changes nothing", q("SELECT price FROM shop_products WHERE id=?", kit)[0]["price"] == 96.5)
+kelly.post(K + "/price", {"price": "95"})
 
 # An Unknown material: no clean margin.
 kelly.post(K + "/lines", {"material_id": red, "cut": "f8", "count": "2"})
 t = text(kelly.get(K))
-check("TEST: one Unknown material and no margin is shown", "no margin to show yet" in t and "You keep $" not in t and "%" not in t.split("What goes in one")[0].split("On Etsy")[1].replace("9.5%", "").replace("2.9%", ""), t[:900])
-check("...it names the material, and says Unknown isn't $0", "Old red print" in t.split("On Etsy")[0] and "never counted as $0" in t)
-check("...and the known part is shown as 'so far', not as the cost", "so far $47.69 + unknown" in t and "Costs to make $47" not in t)
+price_part = t[t.find("Your price"):t.find("How the fees are figured")]
+check("TEST: one Unknown material and no margin is shown", "True cost of a kit ?" in t and "You keep ? ?" in price_part and "You keep $" not in t and "%" not in price_part
+      and "What you keep can't be worked out until every cost is in." in price_part, price_part)
+check("...it names the material, and says it's never counted as free", "There's no cost yet for Old red print" in t and "never counted as free" in t)
+check("...and the known part is shown as 'so far', not as the cost", "The rest comes to $47.69 so far" in t and "True cost of a kit $47" not in t)
 lt = text(kelly.get("/admin/kits"))
-check("the kits list shows no margin for it either", "Cost unknown" in lt and "$37.83" not in lt and "$44.25" not in lt, lt[:500])
+check("the kits list shows no margin for it either", "Costs you ? Sells for $95.00 You keep ?" in lt and "no cost for Old red print" in lt and "$44.25" not in lt, lt[:700])
 kelly.post("/admin/shelf/{}/cost".format(red), {"form": "yd", "cost": "estimated", "cost_each": "8.00"})
 t = text(kelly.get(K))
-check("with an estimate the margin comes back, marked Estimated, naming the material", "Costs to make $49.69" in t and "Part of this cost is an estimate: Old red print" in t and "You keep $35.83" in t, t[:900])
+check("with a best guess the margin comes back, marked as a guess, naming the material", "True cost of a kit $49.69" in t and "Part of this is a best guess: Old red print" in t
+      and "You keep $35.83 $42.25" in t and "(a guess)" in t, t[:900])
 line = q("SELECT id FROM shelf_recipe_lines WHERE product_id=? AND material_id=?", kit, red)[0]["id"]
 kelly.post(K + "/lines/{}/remove".format(line))
-check("a line can be taken out", "Costs to make $47.69" in text(kelly.get(K)) and "estimate" not in text(kelly.get(K)).split("On Etsy")[0])
+check("a line can be taken out", "True cost of a kit $47.69" in text(kelly.get(K)) and "best guess" not in text(kelly.get(K)).split("Your price")[0])
 
 # Waste, strips, precut fat quarters, a different Etsy price.
-kelly.post(K, {"waste": "10", "labor_minutes": "0", "etsy_price": "105", "flat_cost": ""})
+kelly.post(K, {"waste": "10", "labor_minutes": "0", "etsy_price": "105", "flat_cost": "", "shelf_kind": "kit"})
 t = text(kelly.get(K))
-check("10% waste adds a tenth to the fabric (6.875 -> 7.5625 yd, $52.16)", "7.5625 yd of fabric in each one (with 10% waste)" in t and "Costs to make $52.16" in t, t[:900])
-check("a different Etsy price is used for Etsy only", "Price $105.00" in t and "Price $95.00" in t and "Fees (9.5% + $0.45) − $10.43" in t)
+check("10% waste adds a tenth to the fabric (6.875 -> 7.5625 yd, $52.16)", "Each one takes 7.5625 yards off the shelf (with 10% for waste)" in t and "True cost of a kit $52.16" in t, t[:900])
+check("a different Etsy price is used for Etsy only", "Price $105.00 $95.00" in t and "Selling fees −$10.43 −$3.06" in t, t[t.find("Your price"):][:400])
 kelly.post(K, {"waste": "0", "labor_minutes": "0", "etsy_price": "", "flat_cost": ""})
 kelly.post(K + "/lines", {"material_id": blue, "cut": "strip", "count": "6", "width": "2 1/2"})
 kelly.post(K + "/lines", {"material_id": blue, "cut": "fq", "count": "2", "source": "fq"})
@@ -485,11 +516,18 @@ amanda.post("/admin/products/new?kind=item", {"name": "Crochet beanie", "price":
 hat = q("SELECT id FROM shop_products WHERE name='Crochet beanie'")[0]["id"]
 amanda.post("/admin/kits/{}".format(hat), {"waste": "0", "labor_minutes": "0", "etsy_price": "", "flat_cost": "6.00"})
 t = text(amanda.get("/admin/kits/{}".format(hat)))
-check("a product with no recipe can have a typed-in cost", "You keep $15.27" in t and "You keep $17.00" in t, t[t.find("On Etsy"):][:500])
+check("a product with no recipe can have a typed-in cost", "You keep $15.27 $17.00" in t and "it uses the cost you typed in: $6.00" in t, t[t.find("On Etsy"):][:500])
+amanda.post("/admin/kits/{}".format(hat), {"waste": "0", "labor_minutes": "0", "etsy_price": "", "flat_cost": "6.00", "shelf_kind": "crochet"})
+kelly.get("/admin/kits")
+lt = text(kelly.get("/admin/kits"))
+check("things with no recipe are under Everything else", "Everything else C Crochet beanie Costs you $6.00, sells for $24.00 $17.00" in lt, lt[lt.find("Everything else"):][:300])
+front = text(kelly.get("/"))
+check("the front page sorts things the way she thinks of them", "Quilt kits Cut, counted and ready to sew. T Test kit $95" in front and "Crochet Made by Amanda. C Crochet beanie $24" in front
+      and "Finished quilts" not in front, front[:900])
 check("fee settings must be numbers", "should be a percent" in text(kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "lots"}, follow_redirects=True)))
 kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "12", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "40", "shelf_labor_rate": "15"})
 t = text(amanda.get("/admin/kits/{}".format(hat)))
-check("fees and the target margin are settings", "Fees (12% + $0.45) − $3.33" in t and "To keep 40%" in t, t[:800])
+check("fees and the target margin are settings", "Selling fees −$3.33 −$1.00" in t and "To keep 40%" in t and "Etsy: 12% of the price, plus $0.45 a sale" in t, t[t.find("Your price"):][:800])
 kelly.post("/admin/kits/settings", {"shelf_etsy_pct": "9.5", "shelf_etsy_fixed": "0.45", "shelf_site_pct": "2.9", "shelf_site_fixed": "0.30", "shelf_target": "50", "shelf_labor_rate": "15"})
 
 # ---------------------------------------------------------------- the books always add up
@@ -505,22 +543,6 @@ for s in q("SELECT * FROM shelf_stock"):
 check("every count and cost equals the sum of its history, and pieces add up to the yardage", not bad and len(q("SELECT * FROM shelf_stock")) > 10, bad[:3])
 hist = text(kelly.get("/admin/shelf/{}".format(blue)))
 check("a fabric's page shows its history", "Bought: 2 bolts of 15 yd for $195.00" in hist and "Cut into 4 fat quarters" in hist and "Already on the shelf" in hist and "Used in: Test kit" in hist, hist[-900:])
-
-# ---------------------------------------------------------------- practice fabrics
-n_mine = len(q("SELECT id FROM shelf_materials WHERE sample=0"))
-kelly.post("/admin/shelf/samples")
-check("practice fabrics and a practice kit can be added", len(q("SELECT id FROM shelf_materials WHERE sample=1")) == 10 and len(q("SELECT id FROM shop_products WHERE name LIKE 'Pasture Patchwork%'")) == 1)
-kelly.post("/admin/shelf/samples")
-check("...only once", len(q("SELECT id FROM shelf_materials WHERE sample=1")) == 10)
-pk = q("SELECT id FROM shop_products WHERE name LIKE 'Pasture Patchwork%'")[0]["id"]
-t = text(kelly.get("/admin/kits/{}".format(pk)))
-check("the practice kit has a clean cost and margin on both sides", "Costs to make $46.63" in t and "You keep $33.46 37.6%" in t and "You keep $39.49 44.4%" in t, t[t.find("On Etsy"):][:900])
-check("its photos are there", all(kelly.get("/photos/" + m["thumb"]).status_code == 200 for m in q("SELECT thumb FROM shelf_materials WHERE sample=1 AND thumb <> ''")))
-check("Kelly sees it on her (still hidden) shop", "Pasture Patchwork Throw Quilt Kit" in text(kelly.get("/")) and "Opening soon" in text(guest.get("/")))
-kelly.post("/admin/shelf/samples", {"remove": "1"})
-check("one button removes them, and only them", not q("SELECT id FROM shelf_materials WHERE sample=1") and len(q("SELECT id FROM shelf_materials")) == n_mine
-      and q("SELECT archived FROM shop_products WHERE id=?", pk)[0]["archived"] == 1 and stock(blue)["qty"] == 390000
-      and not q("SELECT 1 AS x FROM shelf_moves v LEFT JOIN shelf_materials m ON m.id = v.material_id WHERE m.id IS NULL"))
 
 # ---------------------------------------------------------------- she sells for herself
 s_page = text(kelly.get("/admin/settings"))
@@ -613,7 +635,7 @@ page9 = text(kelly.get("/admin/shelf?page=9&kind=fabric"))
 picker = kelly.get("/admin/shelf/find?q=bulk+fabric+09").get_json()
 kits_page = kelly.get("/admin/kits")
 took = time.time() - t0
-check("with 1,000 fabrics the shelf comes in pages of 50", "page 1 of 21" in first and first.count("Bulk fabric") == 50 - first.count("Sheet ") - sum(first.count(x) for x in ("Blue floral", "Green polka dots", "Kit box")), first[:300])
+check("with 1,000 fabrics the shelf comes in pages of 50", "page 1 of 21" in first and body(kelly.get("/admin/shelf")).count('class="more"') == 50, first[:300])
 check("search still finds one fabric among 1,000", "Bulk fabric 0777" in found and "1 match" in found and "Bulk fabric 0776" not in found)
 check("later pages work, and the picker gives a short list", "page 9 of" in page9 and len(picker) == 12 and kits_page.status_code == 200)
 check("five pages with 1,000 fabrics take a few seconds at most", took < 8.0, "{:.2f}s".format(took))

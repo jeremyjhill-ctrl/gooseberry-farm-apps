@@ -40,16 +40,19 @@ STORES = [
         #   on the farm's Sales tax tab or a Money page. Until her keys are set, the shop can't be opened to customers.
         # - "shelf": True: the Shelf (materials, recipes, costing and pricing; shop/shelf.py).
         # - "soon_page": True: while hidden, visitors see her name and "opening soon" with a sign-in link.
+        # - "theme": "pastures": her shop's own look (shop/static/stores/threadedpastures.css, templates/store/*_pastures.html):
+        #   pine, barn red and gold, Young Serif and Nunito Sans, stitched buttons, the patchwork hills, and on a phone a bottom
+        #   menu with a "Back room" that only Kelly and Amanda see. No other shop uses it.
         "key": "threadedpastures",
         "name": "Threaded Pastures",
         "owner": "Kelly",
         "hosts": ["threadedpastures.com", "www.threadedpastures.com", "demo.threadedpastures.com"],
-        "seller": "own", "shelf": True, "soon_page": True,
+        "seller": "own", "shelf": True, "soon_page": True, "theme": "pastures",
         "emails_per_day": 15,  # her own share of Resend's free 100 a day (the farm has 40, Charlotte's Threads 20)
-        "colors": {"main": "#3E6B58", "dark": "#2A4A3D", "tint": "#E6EFE9", "ground": "#FAF8F2",
-                   "ink": "#1F2A25", "muted": "#56635C", "pale": "#D9E9DF", "note": "#3A4A42"},
-        "intro": "Quilt kits, finished quilts and fabric by the yard.",
-        "logo": "stores/threadedpastures-logo.png", "email_logo": "stores/threadedpastures-email.png",
+        "colors": {"main": "#1F3B34", "dark": "#16302A", "tint": "#E3EBE5", "ground": "#F6F8F5",
+                   "ink": "#22302C", "muted": "#55645F", "pale": "#DCE8E2", "note": "#22302C"},
+        "intro": "Quilts, kits and fabric by the yard",
+        "logo": "", "email_logo": "stores/threadedpastures-email.png",
         "instagram": "",  # none yet: the "message me on Instagram" line is left off
         "place": "Rogersville, Missouri",
         "email": "",  # Kelly's address goes in her Settings (new orders and customers' replies)

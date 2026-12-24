@@ -1,0 +1,12 @@
+{# Threaded Pastures' own header: the quilt star and name, and three places to go. On a phone the menu sits at the bottom.
+   "Back room" is only ever drawn for someone signed in to this shop (Kelly, Amanda); shoppers get two buttons. #}
+{% set p = request.path %}{% set here = 'back' if '/admin' in p or '/account' in p else ('cart' if request.endpoint in ('cart_view', 'checkout', 'pay', 'order') else 'shop') %}
+<header class="top noprint">
+  <a class="brand" href="{{ url_for('home') }}"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M32 4l9 15h19L46.500 32 60 45H41l-9 15-9-15H4l13.500-13L4 19h19z" fill="#E6982B"/><path d="M22 22h20v20H22z" fill="#A8202E"/></svg><span>{{ SS.shop_name }}</span></a>
+  <nav class="sides" aria-label="Main">
+    <a href="{{ url_for('home') }}"{% if here == 'shop' %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l2-6h14l2 6M4 10v10h16V10M3 10h18M10 20v-6h4v6"/></svg><span>The shop</span></a>
+    <a href="{{ url_for('cart_view') }}"{% if here == 'cart' %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l1 12H4zM8.500 8V7a3.500 3.500 0 0 1 7 0v1"/></svg><span>Cart{% if cart_count %} <b class="count">{{ cart_count }}</b>{% endif %}</span></a>
+    {% if is_admin() %}<a href="{{ url_for('shelf_home') if SHELF else url_for('admin_home') }}"{% if here == 'back' %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 12h16M8 5v7M12 5v7M16 5v7M7 12v7M12 12v7M17 12v7"/></svg><span>Back room</span></a>{% endif %}
+  </nav>
+</header>
+{% if is_admin() and SS.shop_hidden and here != 'back' %}<p class="hiddennote noprint">Shoppers can't see the shop yet. You can, because you're signed in.</p>{% endif %}

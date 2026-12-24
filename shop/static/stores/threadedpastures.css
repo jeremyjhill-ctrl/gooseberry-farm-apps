@@ -1,0 +1,126 @@
+/* Threaded Pastures' own look (Dec 24, 2026), matched to the demo Kelly was given: pine, barn red and gold, Young Serif and
+   Nunito Sans, stitched main buttons, and on a phone a menu along the bottom. Loaded after shop.css, and only in her shop
+   ("theme": "pastures" in playdates/farm_stores.py). Everything is under body.tp, so no other shop can pick it up. */
+@font-face{font-family:"Young Serif";src:url(../fonts/young-serif-latin-400-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Nunito Sans";font-weight:400;src:url(../fonts/nunito-sans-latin-400-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Nunito Sans";font-weight:600;src:url(../fonts/nunito-sans-latin-600-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Nunito Sans";font-weight:700;src:url(../fonts/nunito-sans-latin-700-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Nunito Sans";font-weight:800;src:url(../fonts/nunito-sans-latin-800-normal.woff2) format("woff2");font-display:swap}
+:root{--pine:#1F3B34;--pine2:#2C5248;--barn:#A8202E;--gold:#E6982B;--soft:#55645F;--cloth:#F6F8F5;--sky:#DCE8EE;--good:#2F6B3A;
+  /* the shop's own names for the same jobs */
+  --green:#1F3B34;--green-dk:#16302A;--tint:#E3EBE5;--ground:#F6F8F5;--ink:#22302C;--muted:#55645F;--line:#D5DDD7;--red:#A8202E;--red-tint:#F8E4E3;color-scheme:light}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:16px}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body.tp{background:var(--cloth);color:var(--ink);font:400 18px/1.5 "Nunito Sans",system-ui,sans-serif;overflow-wrap:break-word}
+.tp h1,.tp h2{font-family:"Young Serif",Georgia,serif;font-weight:400;line-height:1.15;text-wrap:balance}
+.tp h1{font-size:clamp(1.9rem,6.5vw,2.8rem)}.tp h2{font-size:clamp(1.45rem,4.6vw,2rem)}
+.tp h3{font-family:inherit;font-size:1.05rem;line-height:1.3;font-weight:700}
+.tp a{color:var(--pine2)}.tp a:hover{color:var(--pine)}
+.tp :focus-visible{outline:3px solid #1B66C9;outline-offset:3px;border-radius:4px}
+.tp button,.tp input,.tp select,.tp textarea{font-family:inherit}
+
+/* the top, and the menu (along the bottom on a phone) */
+.tp .top{background:var(--pine);color:#fff}
+.tp .brand{display:flex;align-items:center;justify-content:center;gap:10px;padding:12px;font:400 1.35rem/1 "Young Serif",Georgia,serif;text-decoration:none;color:#fff}
+.tp .brand svg{width:34px;display:block}
+.tp .sides{position:fixed;z-index:20;left:0;right:0;bottom:0;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--pine);padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:6px;box-shadow:0 -4px 18px rgba(20,40,34,.22)}
+.tp .sides a{display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 4px 6px;text-decoration:none;font-weight:700;font-size:.92rem;border-radius:8px;color:#DCE8E2}
+.tp .sides a[aria-current]{background:#fff;color:var(--pine)}
+.tp .sides svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;display:block}
+.tp .count{background:var(--barn);color:#fff;border-radius:99px;padding:0 7px;font-size:.8rem}
+.tp .hiddennote{background:var(--sky);margin:0;padding:8px 16px;text-align:center;font-size:.9rem;font-weight:600}
+.tp .wrap{max-width:1120px;padding:22px 18px 30px;gap:18px}
+.tp .wrap.narrow{max-width:620px}
+.tp .foot{text-align:center;padding:18px 24px calc(112px + env(safe-area-inset-bottom));color:var(--soft);font-size:.95rem}
+.tp .foot p{margin:0}
+.tp .farmbar{background:none!important;color:var(--soft)!important;margin-top:6px}
+.tp .farmbar>div{justify-content:center!important;padding:4px 0!important}
+.tp .farmbar a{color:var(--pine2)!important;font-weight:700!important;text-decoration:underline!important}
+.tp>div[style*="text-align:center"]{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+
+/* buttons: barn red, and the big ones are stitched round the edge */
+.tp .btn{position:relative;min-height:54px;padding:13px 20px;border:0;border-radius:8px;background:var(--barn);color:#fff;font-weight:800;font-size:1.1rem;line-height:1.25;text-align:center}
+.tp .btn.big{min-height:62px}
+.tp .btn.big::after{content:"";position:absolute;inset:5px;border:1.6px dashed rgba(255,255,255,.62);border-radius:5px;pointer-events:none}
+.tp .btn.ghost{background:#fff;color:var(--pine);box-shadow:inset 0 0 0 2px var(--pine)}
+.tp .btn.ghost.big::after{border-color:rgba(31,59,52,.35)}
+.tp .btn.red.ghost{color:var(--barn);box-shadow:inset 0 0 0 2px var(--barn)}
+.tp .btn:active{transform:translateY(1px)}
+.tp .btn[disabled],.tp .btn:disabled{background:#C9D0CB;color:#4A5651;box-shadow:none;cursor:default;opacity:1}
+@media(hover:hover){.tp .btn:hover{background:var(--barn);color:#fff;filter:brightness(1.08)}.tp .btn.ghost:hover{filter:none;background:#EAF0EC;color:var(--pine)}.tp .btn.red.ghost:hover{color:var(--barn)}}
+.tp .linkbtn,.tp summary.linkbtn{color:var(--pine2);text-underline-offset:3px}
+
+/* boxes, words and fields */
+.tp .card{border:0;border-radius:12px;padding:20px 18px}
+.tp .muted{color:var(--soft);font-size:.95rem}
+.tp .note{background:var(--sky);border-radius:8px;padding:14px 16px;font-size:1rem;font-weight:600;color:var(--ink)}
+.tp .warn{border-radius:8px;border:0;background:#FBEBCB;color:#3A2A06;padding:14px 16px}
+.tp .flash{border:0;background:var(--ink);color:#fff;border-radius:10px;padding:12px 16px;font-weight:600}
+.tp .flash a{color:#fff}
+.tp label{font-size:1rem}
+.tp input[type=text],.tp input[type=email],.tp input[type=tel],.tp input[type=number],.tp input[type=date],.tp input[type=time],.tp input[type=password],.tp input[type=datetime-local],.tp select{height:auto;min-height:54px;padding:10px 14px;border:2px solid #9DABA3;border-radius:8px;font-size:1.1rem;background:#fff}
+.tp textarea{border:2px solid #9DABA3;border-radius:8px;font-size:1.05rem;padding:10px 14px}
+.tp input::placeholder,.tp textarea::placeholder{color:#7C8983}
+.tp input[type=checkbox],.tp input[type=radio]{accent-color:var(--pine)}
+.tp .tag{border-radius:5px;padding:2px 9px;font-size:.82rem}
+.tp .tag.red{color:var(--barn)}
+.tp .pill{border-radius:8px;border-color:var(--line)}.tp .pill.on{background:var(--pine);border-color:var(--pine);color:#fff}
+.tp .stat{border:0;border-radius:12px}.tp .stat b{font-family:"Young Serif",Georgia,serif;font-weight:400}
+.tp .price{font-size:1.5rem;font-weight:800}
+.tp .product{border:0;border-radius:12px}
+.tp .product .ph{font-family:"Young Serif",Georgia,serif;color:var(--pine2)}
+.tp .switch label{border-radius:8px;border-color:var(--line)}
+.tp .sum .total{border-top:2px solid var(--ink);font-size:1.2rem}
+
+/* the front page: patchwork hills, then what's for sale */
+.tp .wrap.home{max-width:none;padding:0 0 30px}
+.tp .wrap.home>*:not(.hero){width:100%;max-width:1120px;margin-left:auto;margin-right:auto;padding-left:18px;padding-right:18px}
+.tp .wrap.home>.flash,.tp .wrap.home>.card{width:auto;margin-left:18px;margin-right:18px}
+.tp .hero{position:relative;background:#CFE0EA}
+.tp .hero>img{display:block;width:100%;height:clamp(300px,43.3vw,700px);object-fit:cover;object-position:center bottom}
+.tp .herotext{position:absolute;left:0;right:0;top:0;padding:20px 20px 0;max-width:1120px;margin:0 auto}
+.tp .herotext h1{max-width:9em;color:var(--pine);font-size:clamp(1.8rem,6.2vw,3.2rem)}
+.tp .jump{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin-top:4px}
+.tp .jump a{min-height:48px;display:grid;place-items:center;border-radius:8px;background:var(--pine);color:#fff;font-weight:700;text-decoration:none;padding:6px 2px}
+.tp .sechead{margin-bottom:14px}.tp .sechead p{color:var(--soft);margin:0}
+.tp .wrap.home section[id]{padding-top:14px}
+.tp .tgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px 14px}
+.tp .tcard{display:block;background:none;border-radius:0;overflow:visible;text-decoration:none;color:var(--ink)}
+.tp .tcard .pic{position:relative}
+.tp .tcard .ph{aspect-ratio:1;border-radius:6px;background-color:#DCE6EC}
+.tp .tcard h3{margin-top:9px}.tp .tcard p{margin:0;font-weight:600;color:var(--soft)}
+.tp .flag{position:absolute;left:8px;top:8px;background:#fff;border-radius:5px;padding:2px 9px;font-size:.88rem;font-weight:800;color:var(--barn)}
+@media(hover:hover){.tp .tcard:hover h3{text-decoration:underline;text-underline-offset:3px}}
+@media(max-width:759px){.tp .feat .tcard:first-child{grid-column:1/-1}.tp .feat .tcard:first-child h3{font-size:1.25rem}}
+
+/* opening soon */
+.tp .soon{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:14px 0 6px}
+.tp .soon img{width:min(62vw,300px);height:auto;filter:drop-shadow(0 12px 18px rgba(20,40,34,.28));margin-bottom:8px}
+.tp .soon .big{margin:0;font-size:1.12rem}.tp .soon h2{color:var(--barn)}
+
+/* the back room */
+.tp .roomhead h1{margin:0}.tp .lede{color:var(--soft);margin:2px 0 0}
+.tp .tabs{display:flex;gap:4px;margin:2px 0 0;border-bottom:2px solid var(--line)}
+.tp .tabs a{flex:1;text-align:center;padding:10px 4px;min-height:48px;display:grid;place-items:center;font-weight:700;text-decoration:none;color:var(--soft);line-height:1.2;margin-bottom:-2px;border-bottom:4px solid transparent}
+.tp .tabs a[aria-current]{color:var(--pine);border-color:var(--barn)}
+.tp .morelist a{display:flex;justify-content:space-between;align-items:center;min-height:54px;padding:8px 0;border-bottom:1px solid var(--line);font-weight:700;text-decoration:none;color:var(--ink)}
+.tp .morelist a::after{content:"›";font-size:1.4rem;color:var(--soft)}
+.tp .morelist a:last-child{border-bottom:0}
+
+@media(max-width:359px){.tp .sides a{font-size:.84rem}}
+@media(min-width:760px){
+.tp .top{display:flex;align-items:center;justify-content:space-between;padding:10px 28px}
+.tp .brand{padding:4px 0;font-size:1.6rem}.tp .brand svg{width:42px}
+.tp .sides{position:static;box-shadow:none;padding:0;gap:4px}
+.tp .sides a{flex-direction:row;gap:8px;padding:10px 18px;font-size:1.02rem;justify-content:center}
+.tp .foot{padding-bottom:44px}
+.tp>div[style*="text-align:center"]{padding-bottom:20px}
+.tp .wrap{padding:34px 28px 44px}.tp .wrap.home{padding:0 0 44px}
+.tp .wrap.home>*:not(.hero){padding-left:28px;padding-right:28px}
+.tp .herotext{padding:clamp(18px,2.4vw,40px) 28px 0}.tp .herotext h1{font-size:clamp(2rem,4.3vw,3.7rem)}
+.tp .tgrid{grid-template-columns:repeat(3,1fr);gap:28px 24px}
+.tp .jump{display:flex}.tp .jump a{padding:6px 24px}
+.tp .tabs{max-width:620px}
+}
+@media(prefers-reduced-motion:reduce){.tp *{transition:none!important;animation:none!important}}
+.tp .morelist{display:block}

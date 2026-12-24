@@ -77,5 +77,10 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   Whole numbers only: cents, and ten-thousandths of a yard. Every change to the shelf goes through `put` / `take` / `set_cost`, which write
   a line in `shelf_moves`; the check proves counts and costs equal the sum of their history.
 - `tests/shelf_test.py` (also on Postgres). Publish runs it. New auto-numbered tables must be added to `ID_TABLES` in dbcompat.py.
-- The practice fabrics' pictures were drawn by a script (not photos of real fabric): `shop/static/shelf-samples/`.
+- Her shop has its own look (`"theme": "pastures"`), matched to the demo Jeremy gave Kelly for Christmas 2026: `shop/static/stores/threadedpastures.css`
+  (everything under `body.tp`), the fonts in `shop/static/fonts/`, `templates/store/_top_pastures.html` (header and the phone's bottom menu),
+  `_tabs_pastures.html` (the Back room's Fabric shelf / Kits / Sales / More) and `home_pastures.html`. base.html only branches on `THEME`.
+  "Back room" is drawn only when `is_admin()`; shoppers never get the link. The hills and star pictures were drawn once from the demo's art.
+  The farm shop's and Charlotte's Threads' pages were compared before and after (30 pages, identical).
+- Her words, not ours: "Costs you", "You keep", "Fabric shelf", "Make kits", "Sold one on Etsy", "a guess" (Estimated), "no cost yet" (Unknown).
 

@@ -1,0 +1,12 @@
+{# The Back room's own menu, on its main pages. Other back-room pages have a "‹ back" link instead. #}
+{% set e = request.endpoint %}
+{% set more = ('admin_home', 'admin_products', 'admin_pages', 'admin_emails', 'admin_sales_tax', 'admin_settings') %}
+{% if e in ('shelf_home', 'shelf_kits', 'admin_orders') or e in more %}
+<div class="roomhead noprint"><h1>The back room</h1><p class="lede">Only {{ STORE.owner }} and her helpers see this side.</p></div>
+<nav class="tabs noprint" aria-label="Back room">
+  {% if SHELF %}<a href="{{ url_for('shelf_home') }}"{% if e == 'shelf_home' %} aria-current="page"{% endif %}>Fabric shelf</a>
+  <a href="{{ url_for('shelf_kits') }}"{% if e == 'shelf_kits' %} aria-current="page"{% endif %}>Kits</a>{% endif %}
+  <a href="{{ url_for('admin_orders') }}"{% if e == 'admin_orders' %} aria-current="page"{% endif %}>Sales</a>
+  <a href="{{ url_for('admin_home') }}"{% if e in more %} aria-current="page"{% endif %}>More</a>
+</nav>
+{% endif %}

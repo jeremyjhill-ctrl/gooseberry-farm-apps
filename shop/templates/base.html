@@ -4,10 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ SS.shop_name }}{% endblock %} · {{ SITE }}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
+{% if not THEME %}<link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
-{% if STORE %}<link rel="icon" href="{{ url_for('static', filename='stores/' ~ STORE.key ~ '.svg') }}" type="image/svg+xml">
+{% endif %}<link rel="stylesheet" href="{{ url_for('static', filename='shop.css') }}">
+{% if THEME %}<link rel="icon" href="{{ url_for('static', filename='stores/' ~ STORE.key ~ '.svg') }}" type="image/svg+xml">
+<meta name="theme-color" content="{{ STORE.colors.main }}">
+<link rel="preload" href="{{ url_for('static', filename='fonts/young-serif-latin-400-normal.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ url_for('static', filename='stores/' ~ STORE.key ~ '.css') }}?b=1">
+{% elif STORE %}<link rel="icon" href="{{ url_for('static', filename='stores/' ~ STORE.key ~ '.svg') }}" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Lora:wght@500;600&display=swap" rel="stylesheet">
 <style>:root{--green:{{ STORE.colors.main }};--green-dk:{{ STORE.colors.dark }};--tint:{{ STORE.colors.tint }};--ground:{{ STORE.colors.ground }};--ink:{{ STORE.colors.ink or '#2A1F24' }};--muted:{{ STORE.colors.muted or '#665860' }}}
 h1,h2,h3,.brand b,.stat b,.product .ph,.credit .left{font-family:Lora,Georgia,serif}.product .ph{color:{{ STORE.colors.main }}}.brand small{color:{{ STORE.colors.pale or '#F0D9E0' }}}
@@ -16,7 +20,8 @@ h1,h2,h3,.brand b,.stat b,.product .ph,.credit .left{font-family:Lora,Georgia,se
 .storefoot{border-top:1px solid var(--line);margin-top:10px;padding:22px 20px 34px;text-align:center;font-size:14px;color:var(--muted)}.storefoot p{margin:4px 0}</style>
 {% else %}<link rel="icon" href="/favicon.ico?v=1" sizes="32x32"><link rel="icon" href="/icon.svg?v=1" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1">
 {% endif %}</head>
-<body>
+<body{% if THEME %} class="tp {{ 'back' if '/admin' in request.path or '/account' in request.path else 'front' }}"{% endif %}>
+{% if THEME %}{% include "store/_top_" ~ THEME ~ ".html" %}{% else %}
 {% block topbar %}{% endblock %}
 {% if is_admin() %}<div class="adminbar noprint"><div class="in"><span>{% if SS.shop_hidden %}<b>The shop is hidden from customers.</b> You're seeing it because you're logged in.{% else %}You're logged in{{ '' if STORE else ' as the farm' }}.{% endif %}</span>
   <span><a href="{{ url_for('admin_home') }}">Shop admin</a>{% if not STORE %} · <a href="{{ url_for('admin_scan') }}">Scan a pass</a>{% endif %}</span></div></div>{% endif %}
@@ -24,12 +29,16 @@ h1,h2,h3,.brand b,.stat b,.product .ph,.credit .left{font-family:Lora,Georgia,se
   <a class="brand" href="{% block brandlink %}{{ url_for('home') }}{% endblock %}" style="color:#fff;text-decoration:none">{% if not STORE %}<small>Gooseberry Bridge Farm</small>{% endif %}<b>{% block heading %}{{ SS.shop_name }}{% endblock %}</b></a>
   {% block nav %}<nav aria-label="Shop"><a href="{{ url_for('home') }}">Shop</a><a href="{{ url_for('cart_view') }}">Cart{% if cart_count %} ({{ cart_count }}){% endif %}</a></nav>{% endblock %}
 </div></header>
+{% endif %}
 <main class="wrap {% block wrapclass %}{% endblock %}">
+  {% if THEME and is_admin() %}{% include "store/_tabs_" ~ THEME ~ ".html" %}{% endif %}
   {% if SHIP_NOTICE %}<div class="shipnotice" role="note">{% for para in SHIP_NOTICE.split('\n') if para.strip() %}<p>{{ para }}</p>{% endfor %}</div>{% endif %}
   {% with msgs = get_flashed_messages() %}{% for m in msgs %}<div class="flash" role="status">{{ m }}</div>{% endfor %}{% endwith %}
   {% block body %}{% endblock %}
 </main>
-{% if STORE and '/admin' not in request.path %}<footer class="storefoot noprint">
+{% if THEME %}<footer class="foot noprint"><p>{{ SS.shop_name }}{{ ' · ' ~ STORE.place if STORE.place }}</p>
+  {% if is_admin() and '/admin' in request.path %}{{ farm_bar() }}{% endif %}</footer>
+{% elif STORE and '/admin' not in request.path %}<footer class="storefoot noprint">
   {% if STORE.instagram %}<p>Questions, or want something custom made? <a href="{{ STORE.instagram }}" target="_blank" rel="noopener">Message {{ STORE.owner }} on Instagram</a></p>{% endif %}
   {% if HOSTED %}<p>Payments are handled by Gooseberry Bridge Farm, so that's the name you'll see on your card statement.</p>{% else %}<p>{{ SS.shop_name }}{{ ' · ' ~ STORE.place if STORE.place }}</p>{% endif %}
 </footer>{% endif %}

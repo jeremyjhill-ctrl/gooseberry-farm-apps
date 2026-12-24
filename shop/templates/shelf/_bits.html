@@ -1,9 +1,12 @@
 {# Small pieces the Shelf pages share. #}
 {% macro swatch(m, cls='') -%}
-<span class="sw {{ cls }}">{% if m.thumb or (cls and m.photo) %}<img src="{{ url_for('photo', name=(m.photo if cls and m.photo else m.thumb)) }}" alt="" loading="lazy">{% else %}{{ (m.name or '?')[:1]|upper }}{% endif %}</span>
+<span class="sw {{ cls }}">{% if m.thumb %}<img src="{{ url_for('photo', name=m.thumb) }}" alt="" loading="lazy">{% else %}{{ (m.name or '?')[:1]|upper }}{% endif %}</span>
+{%- endmacro %}
+{% macro mini(p) -%}
+<span class="mini">{% if p.photo %}<img src="{{ url_for('photo', name=p.photo) }}" alt="" loading="lazy">{% else %}{{ (p.name or '?')[:1]|upper }}{% endif %}</span>
 {%- endmacro %}
 {% macro cost_tag(state) -%}
-{% if state == 'unknown' %}<span class="tag red">Cost unknown</span>{% elif state == 'estimated' %}<span class="tag amber">Estimated</span>{% endif %}
+{% if state == 'unknown' %}<span class="tag red">Cost not known</span>{% elif state == 'estimated' %}<span class="tag amber">A guess</span>{% endif %}
 {%- endmacro %}
 {% macro cost_pills(chosen='unknown', known='I know it', guess='My best guess', dunno='Don’t know') -%}
 <div class="pills" role="radiogroup" aria-label="How sure is the cost?">

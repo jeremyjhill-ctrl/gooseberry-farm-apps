@@ -4,6 +4,14 @@
 {% set waiting = emails_needing_attention() %}
 {% if waiting %}<a class="warn" role="alert" href="{{ url_for('admin_emails') }}" style="display:block;text-decoration:none">
   {{ waiting }} email{{ 's' if waiting != 1 }} waiting or not sent. <u>See Emails</u></a>{% endif %}
+{% if THEME %}<nav class="card morelist" aria-label="More of the back room">
+  <a href="{{ url_for('admin_products') }}">What's in the shop (add or change items)</a>
+  <a href="{{ url_for('admin_orders') }}">Orders</a>
+  <a href="{{ url_for('admin_pages') }}">Sale pages</a>
+  <a href="{{ url_for('admin_sales_tax') if not HOSTED else url_for('admin_money') }}">{{ 'Sales tax' if not HOSTED else 'Money' }}</a>
+  <a href="{{ url_for('admin_emails') }}">Emails to customers</a>
+  <a href="{{ url_for('admin_settings') }}">Shop settings</a>
+</nav>{% endif %}
 <div class="grid">
   <a class="stat" href="{{ url_for('admin_orders') }}" style="text-decoration:none;color:inherit"><span class="muted">Orders to ship or hand over</span><b>{{ to_ship }}</b><span class="muted">{{ orders_count }} paid order{{ '' if orders_count == 1 else 's' }} in all</span></a>
   <a class="stat" href="{{ url_for('admin_products') }}" style="text-decoration:none;color:inherit"><span class="muted">Products showing</span><b>{{ products_shown }}</b></a>

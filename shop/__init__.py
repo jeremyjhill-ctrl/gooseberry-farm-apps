@@ -845,7 +845,7 @@ def create_app(store=None, farm=None):
                                  method_label=method_label, W=W, STORE=store, SITE=store["name"] if store else "Gooseberry Bridge Farm",
                                  ACCENT=store["colors"]["main"] if store else "#2F5D3A",
                                  ACCENT_TINT=store["colors"]["tint"] if store else "#E8F0DD",
-                                 farm_staff=farm_staff, LOWER_48=LOWER_48, HOSTED=hosted, OWN=own, SHELF=bool(store and store.get("shelf")),
+                                 farm_staff=farm_staff, LOWER_48=LOWER_48, HOSTED=hosted, OWN=own, SHELF=bool(store and store.get("shelf")), THEME=(store or {}).get("theme", ""),
                                  # A friend's customers see a plain page; the friend sees the build number in the admin.
                                  build_footer=(lambda: farm_build.footer() if "/admin" in request.path else "") if store else farm_build.footer)
 
@@ -886,6 +886,8 @@ def create_app(store=None, farm=None):
         pages = [p for p in pages if p["state"] in ("open", "upcoming")]
         for p in pages:
             p["products"] = visible_products(p["id"], include_upcoming=True)
+        if store and store.get("theme"):  # a shop with a look of its own has its own front page (templates/store/home_<theme>.html)
+            return render_template("store/home_{}.html".format(store["theme"]), pages=pages, products=visible_products())
         return render_template("home.html", pages=pages, products=visible_products(),
                                booking_open=not playdate_settings().get("booking_hidden"))
 
@@ -3061,7 +3063,8 @@ def create_app(store=None, farm=None):
     if store and store.get("shelf"):  # the Shelf (materials, recipes, costing): only where it's switched on
         from . import shelf
         shelf.register(app, {"db": db, "rows": rows, "row": row, "now": now, "settings": settings, "save_setting": save_setting,
-                             "admin_required": admin_required, "save_photo": save_photo, "staff_name": staff_name, "connect": connect})
+                             "admin_required": admin_required, "save_photo": save_photo, "staff_name": staff_name, "connect": connect,
+                             "add_column": fp.add_column})
 
     # ------------------------------------------------------------ visitor counts (Nov 27, 2026)
     # Our own quiet counter: no outside script, no cookies. A "visitor" is one device on one farm day, kept only as a
