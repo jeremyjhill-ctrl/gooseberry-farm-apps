@@ -576,6 +576,29 @@ check("Emily still can't mark refunds on the farm's Stripe", emily.post("/admin/
 check("her receipt doesn't say the farm takes the payment", "Payments by Gooseberry Bridge Farm" not in (q("SELECT email_html FROM outbox ORDER BY id DESC LIMIT 1")[0]["email_html"] or ""))
 check("her shop has its own daily email limit", json.loads(q("SELECT value FROM shop_settings WHERE key='email_daily_limit'")[0]["value"]) == 15
       and json.loads(q("SELECT value FROM shop_settings WHERE key='email_daily_limit'", store=EMILY)[0]["value"]) == 20)
+# Shipping prices are hers to set, the same way the farm sets its own.
+kelly.post("/admin/settings/shipping", {"shipping_flat": "8", "ship_extra_item": "3", "free_ship_over": "150", "prof_name_new": "Quilt box", "prof_price_new": "14"})
+sset = {x["key"]: json.loads(x["value"]) for x in q("SELECT * FROM shop_settings")}
+prof = q("SELECT * FROM shop_ship_profiles")
+check("she sets her own shipping: a standard charge, each extra item, free over an amount, and named charges", sset["shipping_flat"] == 8.0 and sset["ship_extra_item"] == 3.0
+      and sset["free_ship_over"] == 150.0 and len(prof) == 1 and prof[0]["name"] == "Quilt box" and prof[0]["price"] == 14, (sset, prof))
+check("...without touching the farm's or Emily's", "shipping_flat" not in {x["key"] for x in q("SELECT key FROM shop_settings", store="")}
+      and "shipping_flat" not in {x["key"] for x in q("SELECT key FROM shop_settings", store=EMILY)} and not q("SELECT id FROM shop_ship_profiles", store=""))
+check("a product can be given one of her named charges", "Quilt box ($14)" in text(kelly.get("/admin/products/{}".format(kit))))
+check("it's on the Back room's More list", "Shipping prices" in text(kelly.get("/admin")))
+run("UPDATE shop_products SET ship_profile_id=? WHERE id=?", prof[0]["id"], kit)
+
+
+def shipped(*items):
+    for pid, n in items:
+        kelly.post("/cart/add", {"product_id": str(pid), "qty": str(n)})
+    r = kelly.post("/checkout", {"name": "Kelly Test", "email": "kelly@example.com", "phone": "4175550100", "how": "ship", "agree": "on",
+                                 "ship_line1": "1 Main", "ship_city": "Rogersville", "ship_state": "MO", "ship_zip": "65742"})
+    return q("SELECT shipping FROM shop_orders WHERE code=?", loc(r).rstrip("/").split("/")[-1])[0]["shipping"]
+
+
+check("checkout charges her prices: the dearest item's charge, plus the add-on for the other", shipped((kit, 1), (hat, 1)) == 17, "expected $14 + $3")
+check("...and nothing once the order passes her free-shipping amount", shipped((kit, 1)) == 0)
 check("the farm's webhook doesn't know her shop", Client(wsgi.application).post("/threadedpastures/stripe/webhook", base_url="https://" + FARM).status_code == 400)
 
 # With her own Stripe keys in place (a second start of her shop, as on the server after Jeremy adds them).

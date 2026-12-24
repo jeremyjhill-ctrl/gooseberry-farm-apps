@@ -9,6 +9,7 @@
   <a href="{{ url_for('admin_orders') }}">Orders</a>
   <a href="{{ url_for('admin_pages') }}">Sale pages</a>
   <a href="{{ url_for('admin_sales_tax') if not HOSTED else url_for('admin_money') }}">{{ 'Sales tax' if not HOSTED else 'Money' }}</a>
+  <a href="{{ url_for('admin_settings') }}#shipping">Shipping prices</a>
   <a href="{{ url_for('admin_emails') }}">Emails to customers</a>
   <a href="{{ url_for('admin_settings') }}">Shop settings</a>
 </nav>{% endif %}
