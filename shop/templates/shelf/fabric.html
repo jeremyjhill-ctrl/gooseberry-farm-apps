@@ -13,6 +13,7 @@
     {% if m.designer or m.collection %}<p class="muted" style="margin:0">{{ [m.designer, m.collection]|select|join(' · ') }}</p>{% endif %}
     <ul class="ways">{% for w in m.ways %}<li><span>{{ {'yd': 'By the yard', 'fq': 'Fat quarter', 'pc': 'Each'}[w.form] }}</span><b class="price">{{ usd(w.price) }}</b></li>{% endfor %}</ul>
     {% if m.color %}<p class="muted" style="margin:0">Color: {{ m.color }}</p>{% endif %}
+    {% if steps and m.unit == 'yd' %}<p class="muted" style="margin:0">Shipping in the lower 48 states: {% for label, cents in steps %}{{ label|lower }} {{ usd(cents) }}{{ ', ' if not loop.last }}{% endfor %}.{{ ' This one is heavy or wide, so each yard counts as two.' if m.ship_double }}</p>{% endif %}
   </div>
 </section>
 {% endblock %}

@@ -13,6 +13,11 @@
   <div class="muted">It shows through the end of that day, then turns itself off.{% if SS.ship_notice_on and SS.ship_notice_until and not live and SS.ship_notice %} That day has passed, so it's not showing now.{% endif %}</div>
   <button class="btn">Save</button>
 </form>
+{% if SHELF %}<section class="card" id="shipping">
+  <h2>Shipping</h2>
+  <div class="muted">Shipping has a page of its own: the standard charge, shipping profiles, and fabric by the yard.</div>
+  <a class="btn ghost" href="{{ shipping_page() }}" style="align-self:flex-start">Open Shipping</a>
+</section>{% else %}
 <form method="post" action="{{ url_for('admin_settings_shipping') }}" class="card" id="shipping">
   <h2>Shipping</h2>
   <div class="muted">What buyers pay. The shop ships to the lower 48 states; you buy the postage.</div>
@@ -37,7 +42,7 @@
     </div>
   </details>
   <button class="btn">Save shipping</button>
-</form>
+</form>{% endif %}
 {% if OWN %}<section class="card" id="cards">
   <div class="row between"><h2>Card payments</h2>
     <span class="tag {{ {'live': '', 'test': 'amber', 'off': 'grey'}[stripe_mode] }}">{{ {'live': 'Live', 'test': 'Stripe test mode', 'off': 'Not set up yet'}[stripe_mode] }}</span></div>

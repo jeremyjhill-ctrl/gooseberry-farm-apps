@@ -32,5 +32,5 @@
 <label>Shipping <select name="ship_profile_id">
   <option value="">Standard shipping ({{ money(SS.shipping_flat) }})</option>
   {% for pr in profiles %}<option value="{{ pr.id }}" {{ 'selected' if chosen|string == pr.id|string }}>{{ pr.name }} ({{ money(pr.price) }})</option>{% endfor %}</select></label>
-<p class="fine" style="margin:-6px 0 0">What the shopper pays to have it shipped. <a href="{{ url_for('admin_settings') }}#shipping">{{ 'Add or change shipping profiles' if profiles else 'Make shipping profiles, like Media mail or a Priority box' }}</a></p>
+<p class="fine" style="margin:-6px 0 0">What the shopper pays to have it shipped. <a href="{{ shipping_page() }}#profiles">{{ 'Add or change shipping profiles' if profiles else 'Make shipping profiles, like Media mail or a Priority box' }}</a></p>
 {%- endmacro %}

@@ -75,7 +75,12 @@ DEFAULTS = {
     "shelf_target": "50",          # the margin she's aiming for, percent of the price
     "shelf_labor_on": False,       # labor is left out of costs until this is turned on
     "shelf_labor_rate": 1500,      # cents an hour
+    # Shipping fabric by the yard, in steps she sets on the Shipping page: [up to this many yards (ten-thousandths), cents].
+    # The starting steps follow what fits in a mailer, a padded flat rate envelope, and the medium and large flat rate boxes.
+    "ship_fabric_steps": [[2 * 10000, 700], [6 * 10000, 1300], [20 * 10000, 2100], [30 * 10000, 2900]],
+    "ship_panel_yards": 10000,     # what one panel counts as, toward those steps
 }
+MAX_STEPS = 12
 GLYPHS = {1250: "⅛", 2500: "¼", 3750: "⅜", 5000: "½", 6250: "⅝", 7500: "¾", 8750: "⅞"}
 TYPED = {"⅛": "1/8", "¼": "1/4", "⅜": "3/8", "½": "1/2", "⅝": "5/8", "¾": "3/4", "⅞": "7/8", "⅓": "1/3", "⅔": "2/3"}
 
@@ -304,6 +309,58 @@ def unit_for(kind, asked="", current=""):
     """How a thing of this kind is measured: what was asked for if the kind allows it, else as it is now, else the usual."""
     ways = MEASURES.get(kind, ("pc",))
     return asked if asked in ways else (current if current in ways else ways[0])
+
+
+def clean_steps(raw):
+    """The fabric shipping steps as [(up to this many yards, cents)], shortest first. Anything malformed is dropped."""
+    out = {}
+    for step in raw if isinstance(raw, list) else []:
+        try:
+            upto, cents = int(step[0]), int(step[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if upto > 0 and cents >= 0:
+            out[upto] = cents
+    return sorted(out.items())[:MAX_STEPS]
+
+
+def fabric_ship(units, steps):
+    """Cents to ship this much fabric (ten-thousandths of a yard): the first step it fits in. More than the last step goes
+    in another parcel, and the steps start again. None when there are no steps (the shop's standard charge applies)."""
+    units = int(units or 0)
+    if units <= 0:
+        return 0
+    if not steps:
+        return None
+    top, top_cents = steps[-1]
+    parcels, rest = divmod(units, top)
+    if rest == 0:
+        parcels, rest = parcels - 1, top
+    return parcels * top_cents + next(cents for upto, cents in steps if rest <= upto)
+
+
+def ship_units(m, form, qty, panel_units):
+    """What a cut counts as toward the fabric steps: yards as they are, a fat quarter as a quarter yard, a panel as the
+    Shipping page says. A fabric ticked "counts double" (wide backing, flannel) counts twice."""
+    qty = int(qty or 0)
+    units = qty if form == "yd" else (qty * FQ if form == "fq" else qty * int(panel_units))
+    return units * (2 if m.get("ship_double") else 1)
+
+
+def order_ship(charges, extra):
+    """Her shop's rule for one order: the highest charge in full, plus the add-on for every other item. All the fabric
+    in an order is one of those charges (its step). Cents."""
+    charges = [int(c) for c in charges]
+    return max(charges) + int(extra) * (len(charges) - 1) if charges else 0
+
+
+def step_words(steps):
+    """[(words for the range, cents)]: 'Up to 2 yards', 'Over 2, up to 6 yards'."""
+    out, last = [], None
+    for upto, cents in steps:
+        out.append(("Up to {}".format(yds_words(upto)) if last is None else "Over {}, up to {}".format(yards(last), yds_words(upto)), cents))
+        last = upto
+    return out
 
 
 def sale(price, each, pct_text):
@@ -587,6 +644,7 @@ def register(app, ctx):
     for way in ("yd", "fq", "pc"):  # her price in the shop for a yard, a fat quarter, or each (cents), and whether it's listed that way
         ctx["add_column"](con, "shelf_materials", "price_" + way, "INTEGER")
         ctx["add_column"](con, "shelf_materials", "sell_" + way, "INTEGER DEFAULT 0")
+    ctx["add_column"](con, "shelf_materials", "ship_double", "INTEGER DEFAULT 0")  # heavy or wide: counts double toward the fabric shipping steps
     con.close()
 
     def conf():
@@ -908,8 +966,9 @@ def register(app, ctx):
             for e in errors:
                 flash(e)
         else:
-            db().execute("UPDATE shelf_materials SET price_yd=?, sell_yd=?, price_fq=?, sell_fq=?, price_pc=?, sell_pc=? WHERE id=?",
-                         (prices["price_yd"], prices["sell_yd"], prices["price_fq"], prices["sell_fq"], prices["price_pc"], prices["sell_pc"], mid))
+            db().execute("UPDATE shelf_materials SET price_yd=?, sell_yd=?, price_fq=?, sell_fq=?, price_pc=?, sell_pc=?, ship_double=? WHERE id=?",
+                         (prices["price_yd"], prices["sell_yd"], prices["price_fq"], prices["sell_fq"], prices["price_pc"], prices["sell_pc"],
+                          1 if m["unit"] == "yd" and request.form.get("ship_double") == "1" else 0, mid))
             flash("Saved your shop prices.")
         return redirect(url_for("shelf_material", mid=mid) + "#shop")
 
@@ -1277,7 +1336,69 @@ def register(app, ctx):
         m = next((x for x in listed() if x["id"] == mid), None)
         if not m:
             abort(404)
-        return render_template("shelf/fabric.html", m=m)
+        return render_template("shelf/fabric.html", m=m, steps=step_words(clean_steps(conf()["ship_fabric_steps"])))
+
+    # ---- shipping: everything a shopper pays to have things sent, on one page
+    def cents_of(dollars):
+        return 0 if dollars in (None, "") else half_up(Fraction(Decimal(str(dollars))) * 100)
+
+    @app.get("/admin/shipping")
+    @admin_required
+    def shelf_shipping():
+        c, s = conf(), settings()
+        steps = clean_steps(c["ship_fabric_steps"])
+        standard, extra = cents_of(s.get("shipping_flat")), cents_of(s.get("ship_extra_item"))
+        used = {r["ship_profile_id"]: r["n"] for r in rows("""SELECT ship_profile_id, COUNT(*) AS n FROM shop_products
+                                                              WHERE archived=0 AND ship_profile_id IS NOT NULL GROUP BY ship_profile_id""")}
+        tried, tried_cents = parse_yards(request.args.get("try", "")), None
+        if tried:
+            tried_cents = fabric_ship(tried, steps)
+            tried_cents = standard if tried_cents is None else tried_cents
+        # A worked example in her own numbers: a kit at the standard charge with a few yards of fabric.
+        sample = 3 * UNIT
+        sample_cents = fabric_ship(sample, steps)
+        sample_cents = standard if sample_cents is None else sample_cents
+        top = steps[-1] if steps else None
+        return render_template("shelf/shipping.html", c=c, steps=steps, words=step_words(steps), profiles=ctx["ship_profiles"](), used=used,
+                               standard=standard, extra=extra, tried=tried, tried_cents=tried_cents, max_steps=MAX_STEPS,
+                               sample=sample, sample_cents=sample_cents, both=order_ship([standard, sample_cents], extra),
+                               over=(top[0] + 5 * UNIT, fabric_ship(top[0] + 5 * UNIT, steps)) if top else None)
+
+    @app.post("/admin/shipping/fabric")
+    @admin_required
+    def shelf_shipping_fabric():
+        """The steps for fabric by the yard: how many yards each one goes up to, and what the shopper pays."""
+        f, steps, errors = request.form, [], []
+        for i in range(min(f.get("rows", 0, type=int) or 0, 40)):
+            yd_text, price_text = f.get("upto_{}".format(i), "").strip(), f.get("price_{}".format(i), "").strip()
+            if f.get("remove_{}".format(i)) or (not yd_text and not price_text):
+                continue
+            upto, cents = parse_yards(yd_text), parse_money(price_text)
+            if not upto:
+                errors.append("“{}” should be a number of yards, like 2 or 6.".format(yd_text or "A blank"))
+            elif cents is None:
+                errors.append("The price for up to {} should be an amount like 7.00.".format(yds_words(upto)))
+            else:
+                steps.append([upto, cents])
+        if len({u for u, _ in steps}) != len(steps):
+            errors.append("Two steps end at the same number of yards. Each step needs its own.")
+        if len(steps) > MAX_STEPS:
+            errors.append("That's more than {} steps. A few is plenty.".format(MAX_STEPS))
+        panel = parse_yards(f.get("panel_yards", "") or "1")
+        if not panel:
+            errors.append("What a panel counts as should be a number of yards, like 1 or 2/3.")
+        if errors:
+            for e in errors:
+                flash(e)
+            flash("Nothing was changed.")
+        else:
+            steps.sort()
+            save_setting("ship_fabric_steps", steps)
+            save_setting("ship_panel_yards", panel)
+            dearer = next((yds_words(a[0]) for a, b in zip(steps, steps[1:]) if b[1] < a[1]), "")
+            flash("Fabric shipping saved." + (" One thing to check: a bigger step costs less than up to {}.".format(dearer) if dearer else "")
+                  + (" With no steps, fabric ships at your standard charge." if not steps else ""))
+        return redirect(url_for("shelf_shipping") + "#fabric")
 
     @app.post("/admin/kits/time")
     @admin_required
@@ -1423,4 +1544,6 @@ def register(app, ctx):
             return redirect(url_for("shelf_settings"))
         return render_template("shelf/settings.html", c=conf())
 
-    app.extensions["shelf"] = {"conf": conf, "priced": priced, "listed": listed}
+    # For the checkout, once a shopper can buy a cut (stage 3): the steps, what a cut counts as, and the order rule.
+    app.extensions["shelf"] = {"conf": conf, "priced": priced, "listed": listed,
+                               "fabric_steps": lambda: clean_steps(conf()["ship_fabric_steps"])}

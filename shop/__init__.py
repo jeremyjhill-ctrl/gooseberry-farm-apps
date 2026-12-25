@@ -2626,6 +2626,11 @@ def create_app(store=None, farm=None):
               "Don't use that label.")
         return redirect(url_for("admin_order", code=o["code"]))
 
+    def shipping_page():
+        """Where shipping is set: a page of its own in a shop with a Shelf (shop/shelf.py), otherwise a section of Settings."""
+        return url_for("shelf_shipping") if store and store.get("shelf") else url_for("admin_settings") + "#shipping"
+    app.jinja_env.globals["shipping_page"] = shipping_page
+
     @app.post("/admin/settings/shipping")
     @admin_required
     def admin_settings_shipping():
@@ -2644,7 +2649,7 @@ def create_app(store=None, farm=None):
                 "free_ship_over": money_in("free_ship_over", None)}
         if "bad" in vals.values():
             flash("Shipping amounts should be numbers, like 6 or 2.50.")
-            return redirect(url_for("admin_settings") + "#shipping")
+            return redirect(shipping_page())
         for k, v in vals.items():
             save_setting(k, v)
         problems = []
@@ -2678,7 +2683,7 @@ def create_app(store=None, farm=None):
                 db().execute("UPDATE shop_ship_profiles SET name=?, price=?, template=?, box=?, service=? WHERE id=?",
                              (name, price, template, box_text, service, int(pid)))
         flash("Shipping saved." if not problems else "Saved, except: " + "; ".join(problems) + ".")
-        return redirect(url_for("admin_settings") + "#shipping")
+        return redirect(shipping_page())
 
     @app.post("/admin/settings/labels")
     @admin_required
@@ -3079,7 +3084,8 @@ def create_app(store=None, farm=None):
     if store and store.get("practice"):  # practice time: sample things and "Start over", until someone from the farm ends it (shop/practice.py)
         from . import practice
         practice.register(app, {"db": db, "rows": rows, "row": row, "now": now, "settings": settings, "save_setting": save_setting,
-                                "admin_required": admin_required, "save_photo": save_photo, "farm_staff": farm_staff, "has_shelf": bool(store.get("shelf"))})
+                                "admin_required": admin_required, "save_photo": save_photo, "farm_staff": farm_staff, "has_shelf": bool(store.get("shelf")),
+                                "fa": fa, "qr_svg": qr_svg, "key": store_key})
 
     # ------------------------------------------------------------ visitor counts (Nov 27, 2026)
     # Our own quiet counter: no outside script, no cookies. A "visitor" is one device on one farm day, kept only as a

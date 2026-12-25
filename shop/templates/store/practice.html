@@ -24,6 +24,24 @@
 </form>
 
 {% if farm_staff() %}
+<section class="card" id="gift">
+  <h2>A gift link <span class="tag">Jeremy only</span></h2>
+  <p style="margin:0">A QR code that signs one person in when they scan it, so there's no password to type the first time. It's a long random code, not a password, and it only works during practice time.</p>
+  {% if gift and gift.on %}
+  <p class="note" style="margin:0">A gift link for <b>{{ gift.name }}</b> is on until {{ when(gift.until) }}. {% if gift.uses %}Used {{ gift.uses }} time{{ '' if gift.uses == 1 else 's' }}, last on {{ when(gift.last|as_time) }}.{% else %}Not used yet.{% endif %}</p>
+  <form method="post" action="{{ url_for('practice_gift_off') }}"><button class="btn ghost">Switch it off</button></form>
+  {% elif gift %}<p class="muted" style="margin:0">The last gift link, for {{ gift.name }}, ran out on {{ when(gift.until) }}. It was used {{ gift.uses or 0 }} time{{ '' if gift.uses == 1 else 's' }}.</p>{% endif %}
+  {% if people %}
+  <form method="post" action="{{ url_for('practice_gift') }}" style="display:flex;flex-direction:column;gap:12px">
+    <label>Who is it for? <select name="user_id">{% for u in people %}<option value="{{ u.id }}">{{ u.name }} ({{ u.email }})</option>{% endfor %}</select></label>
+    <label>How long should it work? <select name="days">{% for d in gift_days %}<option value="{{ d }}" {{ 'selected' if d == 3 }}>{{ d }} day{{ '' if d == 1 else 's' }}</option>{% endfor %}</select></label>
+    <label>Where does it open? <select name="land"><option value="front">The shop's front page, signed in</option><option value="back">Straight into the Back room</option></select></label>
+    <button class="btn" style="align-self:flex-start">{{ 'Make a new gift link' if gift and gift.on else 'Make the gift link' }}</button>
+    <div class="muted">{{ 'Making a new one switches the old one off. ' if gift and gift.on }}Anyone who has the code can get into the Back room until it runs out, so treat the printout like a key. When it runs out, {{ STORE.owner }} signs in with her email and password as usual.</div>
+  </form>
+  {% else %}<p class="muted" style="margin:0">There's nobody to make one for yet. On Logins, add {{ STORE.owner }} with only the {{ STORE.name }} box ticked. A gift link is never made for a login that opens anything else.</p>{% endif %}
+</section>
+
 <form method="post" action="{{ url_for('practice_end') }}" class="card">
   <h2>End practice time <span class="tag">Jeremy only</span></h2>
   <p style="margin:0">Do this once, when {{ STORE.owner }} is ready to put her real fabric in. This page goes away for good, so nothing she enters afterwards can ever be cleared from here. The shop can be opened to customers only after this, and after card payments are set up.</p>

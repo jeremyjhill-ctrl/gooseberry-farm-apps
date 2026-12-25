@@ -6,19 +6,27 @@ Switched on per shop ("practice": True in playdates/farm_stores.py). Only Thread
 - the shop can't be opened to customers.
 Someone from the farm ends practice time, once, for good. After that these pages are gone and nothing here can clear
 the shop again. Nothing is ever cleared while the shop holds a real paid order.
+
+The gift link (Dec 24, 2026: Kelly gets her shop on Christmas morning, and typing a password "takes the fun away"):
+someone from the farm can make a link, to print as a QR code, that signs one person in when it's opened. It's a long
+random code, like a password-reset link, never a password in the address. Anyone holding the code can use it, so:
+it works only during practice time, only for a login whose one and only box is this shop, only until it runs out
+(1, 3 or 7 days), and it can be switched off. Only its fingerprint is kept, so it's shown once, when it's made.
 """
 import base64
 import datetime as dt
+import hashlib
 import json
 import os
 import secrets
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, flash, redirect, render_template, request, session, url_for
 
 from . import shelf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Everything someone adds while trying the shop out. Settings, shipping prices and logins are not in this list.
+GIFT_DAYS = (1, 3, 7)  # how long a gift link can last
 CLEARED = ["shelf_recipe_lines", "shelf_recipes", "shelf_purchases", "shelf_moves", "shelf_pieces", "shelf_stock", "shelf_materials",
            "shop_order_lines", "shop_orders", "shop_labels", "shop_pass_uses", "shop_pass_credits", "shop_pass_holds", "shop_passes",
            "shop_product_credits", "shop_products", "shop_pages", "shop_visits", "outbox"]
@@ -28,11 +36,13 @@ def register(app, ctx):
     db, rows, row, now = ctx["db"], ctx["rows"], ctx["row"], ctx["now"]
     settings, save_setting, admin_required = ctx["settings"], ctx["save_setting"], ctx["admin_required"]
     save_photo, farm_staff, has_shelf = ctx["save_photo"], ctx["farm_staff"], ctx["has_shelf"]
+    fa, qr_svg, key = ctx["fa"], ctx["qr_svg"], ctx["key"]
 
     def practicing():
         return not settings().get("practice_over")
 
     app.jinja_env.globals["PRACTICE"] = practicing
+    app.jinja_env.filters["as_time"] = lambda text: dt.datetime.fromisoformat(text)
     app.extensions["practicing"] = practicing
 
     @app.before_request
@@ -66,10 +76,92 @@ def register(app, ctx):
                 "products": row("SELECT COUNT(*) AS n FROM shop_products WHERE archived=0")["n"],
                 "orders": row("SELECT COUNT(*) AS n FROM shop_orders WHERE status='paid'")["n"]}
 
+    # ---- the gift link: a QR code that signs one person in, for a few days, during practice time
+    def fingerprint(token):
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def only_this_shop(u):
+        """A login whose one and only box is this shop (Kelly, Amanda). Never someone from the farm, or with any other box."""
+        return bool(u and u["active"] and fa.can(u, key) and not any(fa.can(u, k) for k, _ in fa.APPS if k != key))
+
+    def gift():
+        """The gift link as saved: who it's for, when it runs out, how often it's been used. None if there isn't one."""
+        g = settings().get("gift_link")
+        if not isinstance(g, dict) or not g.get("hash"):
+            return None
+        g = dict(g, until=dt.datetime.fromisoformat(g["expires"]))
+        g["on"] = now() < g["until"]
+        return g
+
+    def when(d):
+        return "{} {}, {}".format(d.strftime("%A %B"), d.day, d.strftime("%I:%M %p").lstrip("0").lower())
+
     @app.get("/admin/practice")
     @admin_required
     def practice_home():
-        return render_template("store/practice.html", n=counts(), samples_in=bool(settings().get("practice_samples")), real=real_orders())
+        people = [u for u in fa.users() if only_this_shop(u)] if farm_staff() else []
+        return render_template("store/practice.html", n=counts(), samples_in=bool(settings().get("practice_samples")), real=real_orders(),
+                               gift=gift() if farm_staff() else None, people=people, gift_days=GIFT_DAYS, when=when)
+
+    @app.post("/admin/practice/gift")
+    @admin_required
+    def practice_gift():
+        if not farm_staff():
+            abort(403)
+        f = request.form
+        u = fa.user_by_id(f.get("user_id", type=int) or 0)
+        days = f.get("days", type=int)
+        if not only_this_shop(u):
+            flash("A gift link can only be for a login that opens this shop and nothing else. Check that person's boxes on Logins.")
+            return redirect(url_for("practice_home") + "#gift")
+        if days not in GIFT_DAYS:
+            flash("Choose how long the link should work.")
+            return redirect(url_for("practice_home") + "#gift")
+        token = secrets.token_urlsafe(24)
+        save_setting("gift_link", {"hash": fingerprint(token), "user_id": u["id"], "name": u["name"], "days": days,
+                                   "expires": (now() + dt.timedelta(days=days)).isoformat(), "land": "back" if f.get("land") == "back" else "front",
+                                   "made_at": now().isoformat(), "uses": 0, "last": ""})
+        session["gift_once"] = token  # to show it once on the next page, and never again
+        return redirect(url_for("practice_gift_show"))
+
+    @app.get("/admin/practice/gift")
+    @admin_required
+    def practice_gift_show():
+        """The new link and its QR code, to print. Shown once: only the link's fingerprint is kept."""
+        token, g = session.pop("gift_once", None), gift()
+        if not farm_staff() or not token or not g or g["hash"] != fingerprint(token):
+            return redirect(url_for("practice_home") + "#gift")
+        link = url_for("practice_hello", token=token, _external=True)
+        svg = qr_svg(link)
+        svg = svg.replace("Pass QR code", "Gift link QR code") if svg else ""
+        resp = app.make_response(render_template("store/gift_link.html", link=link, g=g, when=when, qr=svg,
+                                                 qr_file="data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode() if svg else ""))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.post("/admin/practice/gift/off")
+    @admin_required
+    def practice_gift_off():
+        if not farm_staff():
+            abort(403)
+        db().execute("DELETE FROM shop_settings WHERE key='gift_link'")
+        flash("The gift link is switched off. Anyone already signed in with it stays signed in until they log out.")
+        return redirect(url_for("practice_home") + "#gift")
+
+    @app.get("/hello/<token>")
+    def practice_hello(token):
+        """Opening the gift link. A good one signs its person in and goes to the shop. Anything else (wrong, run out,
+        switched off, or the login isn't only this shop's any more) just goes to the shop's front door, signed out as before."""
+        g = gift()
+        u = fa.user_by_id(g["user_id"]) if g and g["on"] and secrets.compare_digest(g["hash"], fingerprint(token)) else None
+        if not only_this_shop(u):
+            resp = redirect(url_for("home"))
+        else:
+            save_setting("gift_link", {k: v for k, v in dict(g, uses=int(g.get("uses") or 0) + 1, last=now().isoformat()).items() if k not in ("until", "on")})
+            resp = fa.set_cookie(redirect(url_for("admin_home") if g.get("land") == "back" else url_for("home")), request, fa.start_login(u))
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        return resp
 
     @app.post("/admin/practice/start-over")
     @admin_required

@@ -99,3 +99,11 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
 - A login with a good password but without her shop's box gets a plain page saying so (`store/no_box.html`, from `admin_login`), not the
   empty log-in form again. Only in her shop (a shop with a `theme`): the farm's admins and Charlotte's Threads still bounce to the form.
   Publish now prints the date of the newest backup before it asks to go live.
+- **Shipping has its own page in her shop** (`/admin/shipping`, `shelf/shipping.html`, More > Shipping): the standard charge and shipping profiles
+  (saved by the shop's own `admin_settings_shipping`, which now lands back on `shipping_page()`), and **fabric by the yard in steps she sets**
+  (`ship_fabric_steps` in her shop_settings: up to N yards, price). `fabric_ship`, `ship_units` and `order_ship` in shelf.py are the sums: all
+  the fabric in an order is one charge (its step), then her usual rule runs (highest charge in full, plus the add-on for each other item).
+  They are not wired into checkout yet, because shoppers can't buy a cut yet. The farm shop and Charlotte's Threads keep shipping in Settings.
+- **The gift link** (`shop/practice.py`, `/hello/<token>`): a QR code that signs one person in. Only someone from the farm can make one, only for a
+  login whose one box is that shop, only during practice time, for 1, 3 or 7 days. Only its SHA-256 fingerprint is saved. Never widen it to
+  a login with other boxes, and never put a password in a link.

@@ -1,0 +1,23 @@
+{% extends "admin/base.html" %}
+{# A gift link, just made (shop/practice.py). Shown this once: only its fingerprint is kept. Meant to be printed. #}
+{% block title %}Gift link{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block body %}
+<style>@media print{.noprint,header,nav,footer,.foot,.flash{display:none!important}.giftcard{box-shadow:none!important;border:0!important}body{background:#fff!important}}</style>
+<a class="noprint" href="{{ url_for('practice_home') }}#gift" style="font-weight:700;text-decoration:none">‹ Practice time</a>
+<p class="warn noprint" role="alert" style="margin:0"><b>Print this or save the picture now.</b> For safety the link is shown only this once. If you lose it, make a new one: the old one then stops working.</p>
+<section class="card giftcard" style="align-items:center;text-align:center">
+  <h1 style="margin:0">{{ g.name }}, your shop is ready</h1>
+  <p style="margin:0">Point your phone's camera at the square, then tap the link that appears.</p>
+  {% if qr %}<div class="giftqr" style="width:min(78vw,320px)">{{ qr|safe }}</div>{% endif %}
+  <p class="muted" style="margin:0">{{ SS.shop_name }}</p>
+</section>
+<section class="card noprint">
+  <h2>The link itself</h2>
+  <input type="text" readonly value="{{ link }}" onclick="this.select()" aria-label="The gift link">
+  <div class="row"><button class="btn" type="button" onclick="window.print()">Print this page</button>
+    {% if qr_file %}<a class="btn ghost" href="{{ qr_file }}" download="threaded-pastures-gift-qr.svg">Save the QR picture</a>{% endif %}</div>
+  <div class="muted">It signs {{ g.name }} in and opens {{ 'the Back room' if g.land == 'back' else "the shop's front page" }}. It works until {{ when(g.until) }}, and only while practice time is on. Don't post it or email it around: anyone who has it can get into the Back room.</div>
+  <div class="muted">Opening it yourself to test will sign this browser in as {{ g.name }}. Log out and back in as you afterwards.</div>
+</section>
+{% endblock %}

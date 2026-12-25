@@ -269,6 +269,84 @@ run("UPDATE farm_users SET can_threadedpastures=1 WHERE email='jeremy@example.co
 check("...and with the box ticked the back room opens", jer.get(JK + "/admin").status_code == 200)
 check("someone not signed in still gets the log-in form", "/account/login" in loc(Person(FARM).get(JK + "/admin/login")))
 check("Kelly herself never sees that page", kelly.get("/admin/login").status_code in (302, 303) and kelly.get("/admin").status_code == 200)
+
+# ---------------------------------------------------------------- the gift link: a QR code that signs Kelly in on Christmas morning
+GP = JK + "/admin/practice"
+
+
+def cookie(r):
+    return "farm_login=" in "".join(r.headers.getlist("Set-Cookie"))
+
+
+def gift_saved():
+    rows_ = q("SELECT value FROM shop_settings WHERE key='gift_link'")
+    return json.loads(rows_[0]["value"]) if rows_ else None
+
+
+def make_link(who, days="3", land="front"):
+    jer.post(GP + "/gift", {"user_id": str(who), "days": days, "land": land})
+    page_ = jer.get(GP + "/gift")
+    m = re.search(r'value="(https://[^"]+(/hello/([^"/]+)))"', body(page_))
+    return (page_, m.group(1), m.group(3)) if m else (page_, "", "")
+
+
+ku = q("SELECT id FROM farm_users WHERE email='kelly@example.com'", store="")[0]["id"]
+au = q("SELECT id FROM farm_users WHERE email='amanda@example.com'", store="")[0]["id"]
+eu = q("SELECT id FROM farm_users WHERE email='emily@example.com'", store="")[0]["id"]
+t = text(jer.get(GP))
+check("Jeremy can make a gift link, only for a login that opens her shop and nothing else", "A gift link" in t and "Kelly (kelly@example.com)" in t and "Amanda (amanda@example.com)" in t
+      and "Jeremy (jeremy@example.com)" not in t and "Emily (" not in t, t[t.find("A gift link"):][:500])
+check("Kelly doesn't see it and can't make one or switch one off", "A gift link" not in text(kelly.get("/admin/practice")) and kelly.post("/admin/practice/gift", {"user_id": str(ku), "days": "3"}).status_code == 403
+      and kelly.post("/admin/practice/gift/off").status_code == 403 and "/admin/login" in loc(guest.post("/admin/practice/gift", {"user_id": str(ku), "days": "3"})))
+for who, days, why in ((jrow["id"], "3", "Jeremy's own login"), (eu, "3", "Emily's login"), (ku, "30", "thirty days"), (999999, "3", "nobody")):
+    jer.post(GP + "/gift", {"user_id": str(who), "days": days})
+    check("no gift link for " + why, gift_saved() is None and "/hello/" not in body(jer.get(GP + "/gift")))
+shown, link, token = make_link(ku)
+saved = gift_saved()
+check("making one shows the link and its QR code, to print", shown.status_code == 200 and link == "https://" + FARM + JK + "/hello/" + token and "<svg" in body(shown)
+      and "Kelly, your shop is ready" in text(shown) and "shown only this once" in text(shown) and "no-store" in shown.headers.get("Cache-Control", ""), text(shown)[:400])
+check("only the link's fingerprint is kept, never the link", len(token) >= 30 and token not in json.dumps(saved) and saved["hash"] == hashlib.sha256(token.encode()).hexdigest()
+      and saved["user_id"] == ku and "password" not in link.lower() and "kelly" not in link.lower())
+check("it's shown once: going back doesn't show it again", jer.get(GP + "/gift").status_code in (302, 303) and token not in body(jer.get(GP)) and "A gift link for Kelly is on until" in text(jer.get(GP))
+      and "Not used yet." in text(jer.get(GP)))
+stranger = Person(FARM)
+r = stranger.get(JK + "/hello/" + token[:-3] + "abc")
+check("a wrong code signs nobody in: it only goes to the shop's front door", r.status_code in (302, 303) and not cookie(r) and "Opening soon" in body(stranger.get(JK + "/"))
+      and "login" in loc(stranger.get(JK + "/admin")) and gift_saved()["uses"] == 0)
+phone = Person(FARM)
+r = phone.get(JK + "/hello/" + token)
+check("scanning it signs Kelly in and opens her shop's front page, with no password asked", r.status_code in (302, 303) and loc(r).endswith(JK + "/") and cookie(r)
+      and "Back room" in body(phone.get(JK + "/")) and phone.get(JK + "/admin/shelf").status_code == 200 and "Signed in as Kelly" in text(phone.get(JK + "/admin")), (r.status_code, loc(r)))
+check("...as Kelly and nothing more: the farm's admins and Emily's shop stay shut", all(phone.get(p).status_code in (302, 303) for p in ("/shop/admin", "/admin", "/" + EMILY + "/admin"))
+      and "Not your page" in text(phone.get("/account/logins")) and "Add a person" not in text(phone.get("/account/logins")),
+      [(p, phone.get(p).status_code) for p in ("/shop/admin", "/admin", "/" + EMILY + "/admin", "/account/logins")])
+check("the link leaves no trail: not kept by the browser, not passed on to other sites", "no-store" in r.headers.get("Cache-Control", "") and r.headers.get("Referrer-Policy") == "no-referrer")
+check("Jeremy can see it's been used", "Used 1 time, last on" in text(jer.get(GP)), text(jer.get(GP))[:300])
+run("UPDATE shop_settings SET value=? WHERE key='gift_link'", json.dumps(dict(gift_saved(), expires="2026-12-01T09:00:00-06:00")))
+late = Person(FARM)
+r = late.get(JK + "/hello/" + token)
+check("once it has run out it signs nobody in", not cookie(r) and "login" in loc(late.get(JK + "/admin")) and "ran out on" in text(jer.get(GP)))
+check("...but Kelly's phone, already signed in, carries on", phone.get(JK + "/admin/shelf").status_code == 200)
+shown, link, token = make_link(ku, "1", "back")
+r = Person(FARM).get(JK + "/hello/" + token)
+check("a new link can open straight into the Back room", cookie(r) and loc(r).endswith(JK + "/admin"))
+run("UPDATE farm_users SET can_shop=1 WHERE id=?", ku, store="")
+r = Person(FARM).get(JK + "/hello/" + token)
+run("UPDATE farm_users SET can_shop=0 WHERE id=?", ku, store="")
+check("if her login is ever given another box, the link stops working", not cookie(r))
+run("UPDATE farm_users SET active=0 WHERE id=?", ku, store="")
+r = Person(FARM).get(JK + "/hello/" + token)
+run("UPDATE farm_users SET active=1 WHERE id=?", ku, store="")
+check("...and if her login is turned off", not cookie(r))
+old_token = token
+shown, link, token = make_link(au, "7")
+check("making a new link switches the old one off", not cookie(Person(FARM).get(JK + "/hello/" + old_token)) and cookie(Person(FARM).get(JK + "/hello/" + token))
+      and gift_saved()["name"] == "Amanda")
+jer.post(GP + "/gift/off")
+check("Jeremy can switch it off", gift_saved() is None and not cookie(Person(FARM).get(JK + "/hello/" + token)) and "switched off" in text(jer.get(GP)))
+check("there's no such link in Charlotte's Threads or the farm shop", Person(EMILY_HOST).get("/hello/" + token).status_code == 404 and Person(FARM).get("/shop/hello/" + token).status_code == 404
+      and Person(FARM).get("/hello/" + token).status_code == 404)
+shown, link, GIFT_LEFT_ON = make_link(ku, "7")
 r = kf.get("/" + EMILY + "/admin/login")
 check("Charlotte's Threads is unchanged: its log-in still hands over to the log-in form", r.status_code in (302, 303) and "/account/login" in loc(r), (r.status_code, loc(r)))
 check("Jeremy can open her back room once his own box is ticked", jer.get(JK + "/admin/shelf").status_code == 200)
@@ -725,11 +803,88 @@ check("she sets her own shipping: a standard charge, each extra item, free over 
 check("...without touching the farm's or Emily's", "shipping_flat" not in {x["key"] for x in q("SELECT key FROM shop_settings", store="")}
       and "shipping_flat" not in {x["key"] for x in q("SELECT key FROM shop_settings", store=EMILY)} and not q("SELECT id FROM shop_ship_profiles", store=""))
 check("a product can be given one of her named charges", "Quilt box ($14)" in text(kelly.get("/admin/products/{}".format(kit))))
-check("it's on the Back room's More list", "Shipping prices" in text(kelly.get("/admin")))
+check("it's on the Back room's More list", "Shipping (prices, profiles, fabric)" in text(kelly.get("/admin")) and '/admin/shipping"' in body(kelly.get("/admin")))
+
+# ---- the Shipping page: the standard charge, shipping profiles, and fabric by the yard in steps she sets
+SP = "/admin/shipping"
+t, b = text(kelly.get(SP)), body(kelly.get(SP))
+check("Shipping has a page of its own with everything on it", all(w in t for w in ("Standard shipping", "Shipping profiles", "Fabric by the yard", "How an order adds up", "Where you ship"))
+      and "The back room" in t, t[:500])
+check("...showing what's already set: her standard charge, the add-on, free shipping, and her profile", 'name="shipping_flat" inputmode="decimal" value="8"' in b
+      and 'name="ship_extra_item" inputmode="decimal" value="3"' in b and 'name="free_ship_over" inputmode="decimal" value="150"' in b
+      and 'value="Quilt box"' in b and "Not on any item yet" in t, t[:700])
+r = kelly.post("/admin/settings/shipping", {"shipping_flat": "8", "ship_extra_item": "3", "free_ship_over": "150", "prof_id": str(prof[0]["id"]),
+                                            "prof_name_" + str(prof[0]["id"]): "Quilt box", "prof_price_" + str(prof[0]["id"]): "14",
+                                            "prof_name_new": "Media mail", "prof_price_new": "6"})
+t = text(kelly.get(SP))
+check("saving there comes back there, and a second profile is added (Media mail, $6)", loc(r).endswith(SP) and "Shipping saved." in t
+      and [(p["name"], p["price"]) for p in q("SELECT name, price FROM shop_ship_profiles WHERE archived=0 ORDER BY id")] == [("Quilt box", 14.0), ("Media mail", 6.0)], t[:300])
+check("her Shop settings page points to it instead of repeating it", "Open Shipping" in text(kelly.get("/admin/settings")) and "Save shipping" not in text(kelly.get("/admin/settings")))
+check("Charlotte's Threads keeps shipping where it was, and has no Shipping page", "Save shipping" in text(emily.get("/admin/settings")) and emily.get(SP).status_code == 404
+      and jer.get("/shop" + SP).status_code == 404 and "Shipping prices" not in text(emily.get("/admin")))
+
+
+def same_shipping(person, path, store):
+    """Saves a shop's shipping exactly as it stands, and says where the save lands."""
+    have = {x["key"]: json.loads(x["value"]) for x in q("SELECT key, value FROM shop_settings", store=store)}
+    free = have.get("free_ship_over")
+    return loc(person.post(path, {"shipping_flat": str(have.get("shipping_flat", 6)), "ship_extra_item": str(have.get("ship_extra_item", 2)), "free_ship_over": "" if free is None else str(free)}))
+
+
+check("...and saving shipping there still lands on their own Settings page", same_shipping(emily, "/admin/settings/shipping", EMILY).endswith("/admin/settings#shipping")
+      and same_shipping(jer, "/shop/admin/settings/shipping", "").endswith("/shop/admin/settings#shipping"))
+t = text(kelly.get(SP))
+check("fabric starts with four steps she can change", "Up to 2 yards $7.00 Over 2, up to 6 yards $13.00 Over 6, up to 20 yards $21.00 Over 20, up to 30 yards $29.00" in t
+      and "More than 30 yards goes in a second parcel, and the steps start again: 35 yards ships for $42.00." in t, t[t.find("What a shopper pays now"):][:400])
+check("...and says plainly that shoppers can't buy fabric yet", "Shoppers can't buy fabric by the yard just yet" in t)
+S4 = [(20000, 700), (60000, 1300), (200000, 2100), (300000, 2900)]
+F = shelf.fabric_ship
+check("the step sum: the first step a cut fits in", [F(u, S4) for u in (5000, 15000, 20000, 20001, 60000, 60001, 200000, 250000, 300000)] == [700, 700, 700, 1300, 1300, 2100, 2100, 2900, 2900])
+check("...more than the last step starts the steps again in another parcel", F(350000, S4) == 2900 + 1300 and F(600000, S4) == 5800 and F(620000, S4) == 5800 + 700 and F(300001, S4) == 2900 + 700)
+check("...nothing for no fabric, and no answer with no steps (the standard charge applies)", F(0, S4) == 0 and F(50000, []) is None and F(50000, [(20000, 700)]) == 2100)
+check("what a cut counts as: yards, a fat quarter as a quarter yard, a panel as set, double when heavy or wide",
+      shelf.ship_units({}, "yd", 32500, 10000) == 32500 and shelf.ship_units({}, "fq", 4, 10000) == 10000 and shelf.ship_units({}, "pc", 2, 7500) == 15000
+      and shelf.ship_units({"ship_double": 1}, "yd", 30000, 10000) == 60000 and shelf.ship_units({"ship_double": 1}, "fq", 4, 10000) == 20000)
+check("an order pays its highest charge in full plus the add-on for each other item, fabric counting as one", shelf.order_ship([900, 1300], 200) == 1500
+      and shelf.order_ship([1300], 200) == 1300 and shelf.order_ship([900, 900, 700], 200) == 1300 and shelf.order_ship([], 200) == 0)
+check("steps saved in a muddle are read back clean and in order", shelf.clean_steps([[60000, 1300], ["x", 1], [20000, 700], [0, 5], [20000, 800], None]) == [(20000, 800), (60000, 1300)]
+      and shelf.clean_steps("nonsense") == [])
+FAB = SP + "/fabric"
+r = kelly.post(FAB, {"rows": "6", "upto_0": "3", "price_0": "7.50", "upto_1": "6", "price_1": "13", "upto_2": "20", "price_2": "21", "remove_2": "1",
+                     "upto_3": "30", "price_3": "29", "upto_4": "1 1/2", "price_4": "$5", "upto_5": "", "price_5": "", "panel_yards": "2/3"})
+t = text(kelly.get(SP))
+check("she can change a step's yards and price, add one and remove one in a single save", loc(r).endswith(SP + "#fabric") and "Fabric shipping saved." in t
+      and "Up to 1½ yards $5.00 Over 1½, up to 3 yards $7.50 Over 3, up to 6 yards $13.00 Over 6, up to 30 yards $29.00" in t and "up to 20 yards" not in t, t[t.find("What a shopper pays now"):][:400])
+check("...and what a panel counts as", q("SELECT value FROM shop_settings WHERE key='ship_panel_yards'")[0]["value"] == "6667" and 'name="panel_yards" inputmode="decimal" value="0.6667"' in body(kelly.get(SP)))
+saved = q("SELECT value FROM shop_settings WHERE key='ship_fabric_steps'")[0]["value"]
+for bad, why in (({"rows": "2", "upto_0": "lots", "price_0": "7", "upto_1": "6", "price_1": "13"}, "should be a number of yards"),
+                 ({"rows": "2", "upto_0": "2", "price_0": "", "upto_1": "6", "price_1": "13"}, "The price for up to 2 yards should be an amount"),
+                 ({"rows": "2", "upto_0": "2", "price_0": "7", "upto_1": "2.0", "price_1": "13"}, "Two steps end at the same number of yards"),
+                 ({"rows": "1", "upto_0": "2", "price_0": "7", "panel_yards": "big"}, "What a panel counts as")):
+    kelly.post(FAB, bad)
+    t = text(kelly.get(SP))
+    check("the fabric steps catch a slip: " + why, why in t and "Nothing was changed." in t and q("SELECT value FROM shop_settings WHERE key='ship_fabric_steps'")[0]["value"] == saved, t[:400])
+t = text(kelly.get(SP + "?try=5"))
+check("Try it works a number of yards out, alone and with a kit", "5 yards of fabric ships for $13.00. With a kit at your standard charge: $16.00." in t, t[t.find("How an order adds up"):][:500])
+check("...and the example is in her own numbers", "a kit at your standard charge ($8.00) with 3 yards of fabric ($7.50) ships for $11.00" in t and "plus $3.00 for each other item" in t
+      and "Orders of $150 or more ship free." in t, t[t.find("How an order adds up"):][:500])
+kelly.post(FAB, {"rows": "1", "upto_0": "", "price_0": ""})
+t = text(kelly.get(SP + "?try=12"))
+check("with every step taken away, fabric falls back to her standard charge", "There are no steps, so fabric ships at your standard charge of $8.00" in t and "12 yards of fabric ships for $8.00." in t
+      and "With no steps, fabric ships at your standard charge." in t, t[t.find("Fabric by the yard"):][:600])
+kelly.post(FAB, {"rows": "2", "upto_0": "2", "price_0": "9", "upto_1": "6", "price_1": "7"})
+check("a bigger step that costs less is saved, with a nudge to check it", "One thing to check: a bigger step costs less than up to 2 yards." in text(kelly.get(SP)))
+kelly.post(FAB, {"rows": "4", "upto_0": "2", "price_0": "7", "upto_1": "6", "price_1": "13", "upto_2": "20", "price_2": "21", "upto_3": "30", "price_3": "29", "panel_yards": "1"})
+check("only someone signed in to her shop can change fabric shipping", "/admin/login" in loc(guest.post(FAB, {"rows": "1", "upto_0": "1", "price_0": "1"})) and "/admin/login" in loc(guest.get(SP))
+      and json.loads(q("SELECT value FROM shop_settings WHERE key='ship_fabric_steps'")[0]["value"]) == [[20000, 700], [60000, 1300], [200000, 2100], [300000, 2900]])
+check("the farm's and Emily's settings have no fabric steps", not q("SELECT 1 AS x FROM shop_settings WHERE key LIKE 'ship_fabric%' OR key = 'ship_panel_yards'", store="")
+      and not q("SELECT 1 AS x FROM shop_settings WHERE key LIKE 'ship_fabric%' OR key = 'ship_panel_yards'", store=EMILY))
+prof = q("SELECT * FROM shop_ship_profiles WHERE archived=0 ORDER BY id")
 t = text(kelly.get("/admin/sell/new?what=other"))
-check("the short Add something to sell screen has the same Shipping drop-down", "Shipping Standard shipping ($8) Quilt box ($14)" in t and "Add or change shipping profiles" in t
+check("the short Add something to sell screen has the same Shipping drop-down", "Shipping Standard shipping ($8) Quilt box ($14) Media mail ($6)" in t and "Add or change shipping profiles" in t
+      and '/admin/shipping#profiles"' in body(kelly.get("/admin/sell/new?what=other"))
       and "Selling price" in t and "Your price" not in t, t[:700])
-check("...and so does each kit's own page", "Shipping Standard shipping ($8) Quilt box ($14)" in text(kelly.get("/admin/kits/{}".format(kit))))
+check("...and so does each kit's own page", "Shipping Standard shipping ($8) Quilt box ($14) Media mail ($6)" in text(kelly.get("/admin/kits/{}".format(kit))))
 run("UPDATE shop_products SET ship_profile_id=? WHERE id=?", prof[0]["id"], kit)
 
 
@@ -758,7 +913,9 @@ k2.post("/admin/visibility", {"which": "shop", "hidden": "0"})
 buyer = Person(HOST, hers)
 check("even with her keys in, the shop can't open during practice time", "Opening soon" in body(buyer.get("/")))
 n_before = (len(q("SELECT id FROM shelf_materials")), len(q("SELECT id FROM shop_products")), len(q("SELECT id FROM shop_orders")))
+check("a gift link works right up to the end of practice time", cookie(Person(FARM).get(JK + "/hello/" + GIFT_LEFT_ON)))
 jer.post(JK + "/admin/practice/end", {"sure": "1", "keep": "1"})
+check("...and never after it: the link is gone with practice time", Person(FARM).get(JK + "/hello/" + GIFT_LEFT_ON).status_code == 404 and not cookie(Person(FARM).get(JK + "/hello/" + GIFT_LEFT_ON)))
 check("Jeremy ends practice time keeping what's there", q("SELECT value FROM shop_settings WHERE key='practice_over'")[0]["value"] == "true"
       and (len(q("SELECT id FROM shelf_materials")), len(q("SELECT id FROM shop_products")), len(q("SELECT id FROM shop_orders"))) == n_before and n_before[0] > 5)
 kelly.post("/admin/visibility", {"which": "shop", "hidden": "0"})
@@ -859,6 +1016,13 @@ check("her price and its switch can be changed later", q("SELECT price_yd, sell_
 kelly.post(SHOP, {"price_yd": "", "sell_yd": "1", "price_fq": "3.75"})
 check("a switch can't go on without a price", "Type a price a yard before switching it on" in text(kelly.get("/admin/shelf/{}".format(sky)))
       and q("SELECT price_yd, sell_yd FROM shelf_materials WHERE id=?", sky)[0] == {"price_yd": 1300, "sell_yd": 1})
+kelly.post(SHOP, {"price_yd": "13", "sell_yd": "1", "price_fq": "3.75", "ship_double": "1"})
+pv = text(kelly.get("/fabric/{}".format(sky)))
+check("a fabric can be ticked Heavy or wide, and its preview tells the shopper the fabric steps", q("SELECT ship_double FROM shelf_materials WHERE id=?", sky)[0]["ship_double"] == 1
+      and "Heavy or wide: counts double for shipping" in text(kelly.get("/admin/shelf/{}".format(sky)))
+      and "Shipping in the lower 48 states: up to 2 yards $7.00, over 2, up to 6 yards $13.00" in pv and "each yard counts as two" in pv, pv[:600])
+kelly.post(SHOP, {"price_yd": "13", "sell_yd": "1", "price_fq": "3.75"})
+check("...and unticked again", q("SELECT ship_double FROM shelf_materials WHERE id=?", sky)[0]["ship_double"] == 0 and "counts as two" not in text(kelly.get("/fabric/{}".format(sky))))
 check("a shopper can't change her prices", "/admin/login" in loc(guest.post(SHOP, {"price_yd": "1", "sell_yd": "1"})) and q("SELECT price_yd FROM shelf_materials WHERE id=?", sky)[0]["price_yd"] == 1300)
 kelly.post(ADD + "fabric", {"name": "Mystery bolt", "qty": "3", "cost": "unknown", "price_yd": "10", "sell_yd": "1"})
 t = text(kelly.get("/admin/shelf/{}".format(mid_of("Mystery bolt"))))
@@ -872,6 +1036,8 @@ t = text(kelly.get("/admin/shelf/{}".format(pan)))
 check("a panel is counted by the piece, whatever the form says", q("SELECT kind, unit FROM shelf_materials WHERE id=?", pan)[0] == {"kind": "panel", "unit": "pc"}
       and stock(pan, "pc")["qty"] == 6 and stock(pan, "pc")["value"] == 4200)
 check("...with its own price and what she keeps on each, and no fat quarters", "Costs you $7.00. You keep $6.59 each." in t and "fat quarter" not in t.lower() and "A pack" in t, t[:700])
+kelly.post("/admin/shelf/{}/shop".format(pan), {"price_pc": "14", "sell_pc": "1", "ship_double": "1"})
+check("counted things have no Heavy or wide tick", "Heavy or wide" not in t and q("SELECT ship_double FROM shelf_materials WHERE id=?", pan)[0]["ship_double"] == 0)
 
 
 def head():

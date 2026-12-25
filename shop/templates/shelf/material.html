@@ -33,6 +33,8 @@
 <form method="post" action="{{ url_for('shelf_material_shop', mid=m.id) }}" class="card" id="shop" data-costmath data-fee-pct="{{ c.shelf_site_pct }}"{% for w in m.ways %} data-cost-{{ w.form }}="{{ w.cost if w.cost is not none else '' }}"{% endfor %} autocomplete="off">
   <div class="row between"><h2>In your shop</h2>{% if m.ways|selectattr('on')|list %}<a href="{{ url_for('shelf_fabric', mid=m.id) }}">See it in the shop</a>{% endif %}</div>
   {% for w in m.ways %}{{ sell_row(w.form, w=w) }}{% endfor %}
+  {% if m.unit == 'yd' %}<label class="toggle"><input type="checkbox" name="ship_double" value="1" {{ 'checked' if m.ship_double }}><i aria-hidden="true"></i><span>Heavy or wide: counts double for shipping</span></label>
+  <div class="muted" style="margin-top:-8px">For wide backing, flannel and the like: about half as much fits in the same parcel. <a href="{{ shipping_page() }}#fabric">Fabric shipping steps</a></div>{% endif %}
   <button class="btn" style="align-self:flex-start">Save shop prices</button>
   <div class="muted">“You keep” is after what it cost you and the card's {{ c.shelf_site_pct }}%. The card company also takes {{ usd(c.shelf_site_fixed) }} from each order, however much is in it.</div>
   <div class="muted">Shoppers can't buy from the shelf just yet: that part is still being built. Until then, what's switched on shows in the shop to you and your helpers only, so you can see how it will look.</div>

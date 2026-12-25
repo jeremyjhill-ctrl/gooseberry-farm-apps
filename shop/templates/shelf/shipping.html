@@ -1,0 +1,81 @@
+{% extends "shelf/base.html" %}
+{# Everything a shopper pays to have things sent, on one page (Back room > More > Shipping): the standard charge,
+   shipping profiles, and the steps for fabric by the yard. The first form saves through the shop's own
+   admin_settings_shipping; the fabric steps are the Shelf's (shop/shelf.py). #}
+{% block title %}Shipping{% endblock %}
+{% block wrapclass %}narrow{% endblock %}
+{% block shelf %}
+<p class="lede" style="margin:0">What shoppers pay to have things sent. Every number here is yours to set, and you can change it any time.</p>
+
+<form method="post" action="{{ url_for('admin_settings_shipping') }}" class="card" id="standard" autocomplete="off">
+  <h2>Standard shipping</h2>
+  <div class="muted">What it costs to ship an item that has no shipping profile.</div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">
+    <label>Shipping charge <input type="text" name="shipping_flat" inputmode="decimal" value="{{ SS.shipping_flat|plain }}"></label>
+    <label>Each extra item adds <input type="text" name="ship_extra_item" inputmode="decimal" value="{{ SS.ship_extra_item|plain }}"></label>
+    <label>Free shipping over <input type="text" name="free_ship_over" inputmode="decimal" value="{{ SS.free_ship_over|plain }}" placeholder="blank = never"></label>
+  </div>
+  <h2 id="profiles" style="margin-top:8px">Shipping profiles</h2>
+  <div class="muted">For things that cost more or less to mail than the standard charge: Media mail for a book, a Priority box for a quilt. Make them here, then pick one from the Shipping drop-down on each item.</div>
+  {% for pr in profiles %}
+  <div class="profrow">
+    <input type="hidden" name="prof_id" value="{{ pr.id }}">
+    <label>Name <input type="text" name="prof_name_{{ pr.id }}" value="{{ pr.name }}" maxlength="80"></label>
+    <label>Shopper pays <input type="text" name="prof_price_{{ pr.id }}" inputmode="decimal" value="{{ pr.price|plain }}"></label>
+    <label class="inline"><input type="checkbox" name="prof_remove_{{ pr.id }}" value="1"> <span>Remove</span></label>
+    <p class="fine">{% set n = used.get(pr.id, 0) %}{{ 'On ' ~ n ~ (' item' if n == 1 else ' items') if n else 'Not on any item yet' }}</p>
+  </div>
+  {% endfor %}
+  <div class="profrow">
+    <label>{{ 'Add another' if profiles else 'New profile' }} <input type="text" name="prof_name_new" placeholder="Media mail" maxlength="80"></label>
+    <label>Shopper pays <input type="text" name="prof_price_new" inputmode="decimal" placeholder="6.00"></label>
+  </div>
+  <button class="btn" style="align-self:flex-start">Save standard shipping and profiles</button>
+  <div class="muted">To add two profiles, save after the first and the box comes back empty. Removing a profile puts its items back on the standard charge.</div>
+</form>
+
+<form method="post" action="{{ url_for('shelf_shipping_fabric') }}" class="card" id="fabric" autocomplete="off">
+  <h2>Fabric by the yard</h2>
+  <div class="muted">Fabric ships by how many yards are in the order, in steps. Change the yards, the prices, or both. Add a step, or take one away.</div>
+  {% for upto, cents in steps %}
+  <div class="steprow">
+    <label>Up to <span class="unitbox"><input type="text" name="upto_{{ loop.index0 }}" inputmode="decimal" value="{{ yards(upto) }}"><i>yards</i></span></label>
+    <label>Shopper pays <input type="text" name="price_{{ loop.index0 }}" inputmode="decimal" value="{{ plain_money(cents) }}"></label>
+    <label class="inline"><input type="checkbox" name="remove_{{ loop.index0 }}" value="1"> <span>Remove</span></label>
+  </div>
+  {% endfor %}
+  {% for i in range(2) if steps|length + i < max_steps %}
+  <div class="steprow">
+    <label>{{ 'Add a step: up to' if loop.first else 'And another: up to' }} <span class="unitbox"><input type="text" name="upto_{{ steps|length + i }}" inputmode="decimal" placeholder="{{ '10' if loop.first else '' }}"><i>yards</i></span></label>
+    <label>Shopper pays <input type="text" name="price_{{ steps|length + i }}" inputmode="decimal" placeholder="{{ '16.00' if loop.first else '' }}"></label>
+  </div>
+  {% endfor %}
+  <input type="hidden" name="rows" value="{{ steps|length + 2 }}">
+  <label style="max-width:260px">A panel counts as <span class="unitbox"><input type="text" name="panel_yards" inputmode="decimal" value="{{ yards(c.ship_panel_yards) }}"><i>yards</i></span></label>
+  <div class="muted">Four fat quarters count as one yard. A fabric ticked “Heavy or wide” on its own page counts double.</div>
+  <button class="btn" style="align-self:flex-start">Save fabric shipping</button>
+  <div class="stepsnow">
+    <b>What a shopper pays now</b>
+    {% if words %}<ul class="ways">{% for label, cents in words %}<li><span>{{ label }}</span><b>{{ usd(cents) }}</b></li>{% endfor %}</ul>
+    {% if over %}<p class="fine">More than {{ yds_words(steps[-1][0]) }} goes in a second parcel, and the steps start again: {{ yds_words(over[0]) }} ships for {{ usd(over[1]) }}.</p>{% endif %}
+    {% else %}<p class="fine">There are no steps, so fabric ships at your standard charge of {{ usd(standard) }}, however much is in the order.</p>{% endif %}
+  </div>
+  <p class="note" style="margin:0">Shoppers can't buy fabric by the yard just yet. These steps are saved and ready for when they can.</p>
+</form>
+
+<section class="card" id="adds-up">
+  <h2>How an order adds up</h2>
+  <p style="margin:0">An order pays its highest single shipping charge in full, plus {{ usd(extra) }} for each other item in it. All the fabric in an order counts as one item, at its step.</p>
+  <p style="margin:0">For example: a kit at your standard charge ({{ usd(standard) }}) with {{ yds_words(sample) }} of fabric ({{ usd(sample_cents) }}) ships for <b>{{ usd(both) }}</b>.{% if SS.free_ship_over %} Orders of {{ money(SS.free_ship_over) }} or more ship free.{% endif %}</p>
+  <form method="get" action="{{ url_for('shelf_shipping') }}#adds-up" class="row" style="align-items:end">
+    <label style="flex:0 1 190px">Try it: yards of fabric <input type="text" name="try" inputmode="decimal" value="{{ yards(tried) if tried else '' }}" placeholder="5"></label>
+    <button class="btn ghost">Work it out</button>
+  </form>
+  {% if tried %}<p class="mathline" id="try">{{ yds_words(tried)|capitalize }} of fabric ships for {{ usd(tried_cents) }}. With a kit at your standard charge: {{ usd([tried_cents, standard]|max + extra) }}.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Where you ship</h2>
+  <p style="margin:0">The shop ships to the lower 48 states, and you buy the postage. Shoppers can also choose a free local pickup on anything that allows it. What the receipt says about pickup is under <a href="{{ url_for('admin_settings') }}">Shop settings</a>.</p>
+</section>
+{% endblock %}
