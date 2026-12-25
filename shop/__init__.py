@@ -3074,7 +3074,7 @@ def create_app(store=None, farm=None):
         from . import shelf
         shelf.register(app, {"db": db, "rows": rows, "row": row, "now": now, "settings": settings, "save_setting": save_setting,
                              "admin_required": admin_required, "save_photo": save_photo, "staff_name": staff_name, "connect": connect,
-                             "add_column": fp.add_column, "is_admin": is_admin})
+                             "add_column": fp.add_column, "is_admin": is_admin, "ship_profiles": ship_profiles})
     app.jinja_env.globals["PRACTICE"] = lambda: False
     if store and store.get("practice"):  # practice time: sample things and "Start over", until someone from the farm ends it (shop/practice.py)
         from . import practice

@@ -1,5 +1,5 @@
 {% extends "shelf/base.html" %}
-{% from "shelf/_bits.html" import swatch, mini %}
+{% from "shelf/_bits.html" import swatch, mini %}{% from "shelf/_bits.html" import ship_pick with context %}
 {% block title %}{{ p.name }}{% endblock %}
 {% block wrapclass %}narrow{% endblock %}
 {% set k = p.cost %}{% set rec = k.recipe %}
@@ -100,6 +100,7 @@
   <h2>About this one</h2>
   <div style="display:flex;flex-direction:column;gap:12px">
     <label>What is it? <select name="shelf_kind">{% for key, label in PRODUCT_KINDS %}<option value="{{ key }}" {{ 'selected' if (p.shelf_kind or '') == key }}>{{ label }}</option>{% endfor %}</select></label>
+    {{ ship_pick(profiles, p.ship_profile_id) }}
     <label>Price on Etsy, if it's different <input type="text" name="etsy_price" inputmode="decimal" value="{{ '%d.%02d'|format(rec.etsy_price // 100, rec.etsy_price % 100) if rec.etsy_price is not none else '' }}" placeholder="same as your site"></label>
     {% if rec.lines %}<label>Extra fabric to allow for waste (%) <input type="text" name="waste" inputmode="decimal" value="{{ waste_text(rec.waste_bp) }}"></label>
     {% else %}<input type="hidden" name="waste" value="0"><label>What one costs you, if there's no recipe <input type="text" name="flat_cost" inputmode="decimal" value="{{ '%d.%02d'|format(rec.flat_cost // 100, rec.flat_cost % 100) if rec.flat_cost is not none else '' }}" placeholder="6.00"></label>{% endif %}

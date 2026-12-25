@@ -356,8 +356,8 @@ page = body(kelly.get("/admin/shelf/add?kind=fabric"))
 check("the phone screen asks for a photo, name, yards and cost", all(w in page for w in ("Add fabric", "Add a photo", 'name="name"', 'name="qty"', "Yards you have", "What did you pay?", "For all of it",
                                                                                          "Or a yard", "Save and add the next one")))
 check("...the type was chosen on the screen before, so there's no Type box halfway down", "<select" not in page and 'name="kind" value="fabric"' in page and "How do you measure it?" not in page)
-check("...with her shop price beside the cost, and a switch for each way it sells", all(w in page for w in ("In your shop", "Your price a yard", 'name="price_yd"', 'name="sell_yd"', "Sell it by the yard",
-                                                                                                       "Your price a fat quarter", 'name="sell_fq"', "Sell fat quarters", "data-costline", 'data-keep="fq"')))
+check("...with her shop price beside the cost, and a switch for each way it sells", all(w in page for w in ("In your shop", "Selling price a yard", 'name="price_yd"', 'name="sell_yd"', "Sell it by the yard",
+                                                                                                       "Selling price a fat quarter", 'name="sell_fq"', "Sell fat quarters", "data-costline", 'data-keep="fq"')))
 check("the photo can be taken now or picked from the phone's pictures (the camera isn't forced)", 'type="file" accept="image/*"' in page and "capture" not in page)
 pg = {k: body(kelly.get("/admin/shelf/add?kind=" + k)) for k in ("panel", "batting", "pattern", "notion", "packaging")}
 check("a panel is counted, not measured, and sells by the piece", "Add a panel" in pg["panel"] and "How many you have" in pg["panel"] and "Yards you have" not in pg["panel"] and "Or each" in pg["panel"]
@@ -726,6 +726,10 @@ check("...without touching the farm's or Emily's", "shipping_flat" not in {x["ke
       and "shipping_flat" not in {x["key"] for x in q("SELECT key FROM shop_settings", store=EMILY)} and not q("SELECT id FROM shop_ship_profiles", store=""))
 check("a product can be given one of her named charges", "Quilt box ($14)" in text(kelly.get("/admin/products/{}".format(kit))))
 check("it's on the Back room's More list", "Shipping prices" in text(kelly.get("/admin")))
+t = text(kelly.get("/admin/sell/new?what=other"))
+check("the short Add something to sell screen has the same Shipping drop-down", "Shipping Standard shipping ($8) Quilt box ($14)" in t and "Add or change shipping profiles" in t
+      and "Selling price" in t and "Your price" not in t, t[:700])
+check("...and so does each kit's own page", "Shipping Standard shipping ($8) Quilt box ($14)" in text(kelly.get("/admin/kits/{}".format(kit))))
 run("UPDATE shop_products SET ship_profile_id=? WHERE id=?", prof[0]["id"], kit)
 
 
@@ -949,6 +953,22 @@ check("crochet sits under Crochet on the front page, and can be bought like anyt
 np2 = len(q("SELECT id FROM shop_products"))
 r = kelly.post(SELL + "?what=crochet", {"name": "", "price": "", "ready": "a few"})
 check("the screen catches a missing name or price", r.status_code == 200 and "Give it a name" in text(r) and "Type the price" in text(r) and "whole number" in text(r) and len(q("SELECT id FROM shop_products")) == np2 == np + 5)
+QB = q("SELECT id FROM shop_ship_profiles WHERE name='Quilt box'")[0]["id"]
+kelly.post(SELL + "?what=other", {"name": "Boxed thing", "price": "30", "ship_profile_id": str(QB)})
+kelly.post(SELL + "?what=other", {"name": "Odd shipping", "price": "30", "ship_profile_id": "999999"})
+boxed = q("SELECT id, ship_profile_id FROM shop_products WHERE name='Boxed thing'")[0]
+check("a shipping profile can be picked as a thing is added, and a made-up one is ignored", boxed["ship_profile_id"] == QB
+      and q("SELECT ship_profile_id FROM shop_products WHERE name='Odd shipping'")[0]["ship_profile_id"] is None)
+check("...and the shopper is charged that profile's price", "Shipping is $14 in the lower 48 states" in text(kelly.get("/p/{}".format(boxed["id"])))
+      and "Shipping is $8 in the lower 48 states" in text(kelly.get("/p/{}".format(mb["id"]))), text(kelly.get("/p/{}".format(boxed["id"])))[:500])
+kelly.post("/admin/kits/{}".format(mb["id"]), {"shelf_kind": "crochet", "waste": "0", "labor_minutes": "0", "ship_profile_id": str(QB)})
+back = q("SELECT ship_profile_id, shelf_kind FROM shop_products WHERE id=?", mb["id"])[0]
+kelly.post("/admin/kits/{}".format(mb["id"]), {"shelf_kind": "crochet", "waste": "0", "labor_minutes": "0", "ship_profile_id": ""})
+check("it can be changed on the item's own page, and set back to standard", back == {"ship_profile_id": QB, "shelf_kind": "crochet"}
+      and q("SELECT ship_profile_id FROM shop_products WHERE id=?", mb["id"])[0]["ship_profile_id"] is None)
+kelly.post("/admin/kits/{}".format(boxed["id"]), {"shelf_kind": "", "waste": "0", "labor_minutes": "0"})
+check("saving a page without the drop-down leaves the shipping alone", q("SELECT ship_profile_id FROM shop_products WHERE id=?", boxed["id"])[0]["ship_profile_id"] == QB)
+np2 = len(q("SELECT id FROM shop_products"))
 check("only someone signed in to her shop can add things to sell", "/admin/login" in loc(guest.post(SELL + "?what=kit", {"name": "Sneaky", "price": "1"})) and kelly.post(SELL + "?what=cake", {"name": "X", "price": "1"}).status_code == 400
       and len(q("SELECT id FROM shop_products")) == np2)
 check("none of this is in Charlotte's Threads or the farm shop", emily.get(SELL).status_code == 404 and emily.get("/fabric/1").status_code == 404 and jer.get("/shop" + SELL).status_code == 404

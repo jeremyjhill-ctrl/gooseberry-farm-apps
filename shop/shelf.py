@@ -579,7 +579,7 @@ def register(app, ctx):
     db, rows, row, now = ctx["db"], ctx["rows"], ctx["row"], ctx["now"]
     settings, save_setting, admin_required = ctx["settings"], ctx["save_setting"], ctx["admin_required"]
     save_photo, staff_name, connect = ctx["save_photo"], ctx["staff_name"], ctx["connect"]
-    is_admin = ctx["is_admin"]
+    is_admin, ship_profiles = ctx["is_admin"], ctx["ship_profiles"]
 
     con = connect()
     con.executescript(SCHEMA)
@@ -1204,6 +1204,11 @@ def register(app, ctx):
         return render_template("shelf/kits.html", kits=[p for p in items if p["made"] == "kit"], bundles=[p for p in items if p["made"] == "bundle"],
                                others=[p for p in items if not p["made"]], c=c)
 
+    def profile_from_form(f):
+        """The shipping profile picked for a thing she sells (Back room > More > Shipping prices). None: her standard charge."""
+        pid = f.get("ship_profile_id", type=int)
+        return pid if pid and any(pr["id"] == pid for pr in ship_profiles()) else None
+
     # ---- something new to sell: a kit, a bundle, a finished quilt, crochet, or anything else (stickers)
     @app.route("/admin/sell/new", methods=["GET", "POST"])
     @admin_required
@@ -1213,7 +1218,7 @@ def register(app, ctx):
         if not chosen:
             if request.method == "POST":
                 abort(400)
-            return render_template("shelf/sell_new.html", selling=SELLING, chosen=None, errors=[], f={})
+            return render_template("shelf/sell_new.html", selling=SELLING, chosen=None, errors=[], f={}, profiles=[])
         errors, f = [], request.form
         if request.method == "POST":
             name = f.get("name", "").strip()[:120]
@@ -1234,15 +1239,15 @@ def register(app, ctx):
                     errors.append("What one costs you should be an amount like 3.50, or leave it blank.")
             if not errors:
                 photo = save_photo(f.get("photo_data", "")) or ""
-                one = 1 if what == "quilt" else 0
+                one, ships = (1 if what == "quilt" else 0), profile_from_form(f)
 
                 def work(con):
                     last = con.execute("SELECT COALESCE(MAX(sort), 0) FROM shop_products").fetchone()[0]
                     cur = con.execute("""INSERT INTO shop_products(kind, name, description, photo, price, hidden, fulfillment, taxable, sort, archived, created_at,
-                                                                   shelf_kind, one_of_a_kind, stock_limit, per_order_limit)
-                                         VALUES ('item', ?, ?, ?, ?, ?, 'both', 1, ?, 0, ?, ?, ?, ?, ?)""",
+                                                                   shelf_kind, one_of_a_kind, stock_limit, per_order_limit, ship_profile_id)
+                                         VALUES ('item', ?, ?, ?, ?, ?, 'both', 1, ?, 0, ?, ?, ?, ?, ?, ?)""",
                                       (name, f.get("description", "").strip()[:2000], photo, price / 100.0, 1 if f.get("hidden") == "1" else 0, int(last or 0) + 1,
-                                       stamp(), "" if what == "other" else what, one, 1 if one else ready, 1 if one else None))
+                                       stamp(), "" if what == "other" else what, one, 1 if one else ready, 1 if one else None, ships))
                     pid = cur.lastrowid
                     save_recipe(con, pid, flat_cost=flat)
                     return pid
@@ -1252,7 +1257,7 @@ def register(app, ctx):
                     return redirect(url_for("shelf_kit", pid=pid) + "#add")
                 flash("Saved {}.{}".format(name, " It's hidden from shoppers for now." if f.get("hidden") == "1" else ""))
                 return redirect(url_for("shelf_kits"))
-        return render_template("shelf/sell_new.html", selling=SELLING, chosen=chosen, errors=errors, f=f if errors else {})
+        return render_template("shelf/sell_new.html", selling=SELLING, chosen=chosen, errors=errors, f=f if errors else {}, profiles=ship_profiles())
 
     # ---- the shop's side: fabric (and panels, patterns...) with a price and its switch on
     def listed():
@@ -1336,10 +1341,12 @@ def register(app, ctx):
                 changing(lambda con: save_recipe(con, pid, waste_bp=half_up(pct(waste) * 100), labor_minutes=minutes, etsy_price=etsy, flat_cost=flat))
                 if f.get("shelf_kind") in dict(PRODUCT_KINDS):
                     db().execute("UPDATE shop_products SET shelf_kind=? WHERE id=?", (f["shelf_kind"], pid))
+                if "ship_profile_id" in f:  # the Shipping drop-down
+                    db().execute("UPDATE shop_products SET ship_profile_id=? WHERE id=?", (profile_from_form(f), pid))
                 flash("Saved.")
             return redirect(url_for("shelf_kit", pid=pid))
         made, short, first = can_make(db(), pid)
-        return render_template("shelf/kit.html", p=priced(p, c), c=c, can_make=made, short=short, runs_out=first)
+        return render_template("shelf/kit.html", p=priced(p, c), c=c, can_make=made, short=short, runs_out=first, profiles=ship_profiles())
 
     @app.post("/admin/kits/<int:pid>/lines")
     @admin_required

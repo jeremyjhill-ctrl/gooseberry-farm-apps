@@ -21,9 +21,16 @@
 {% set per = {'yd': 'a yard', 'fq': 'a fat quarter', 'pc': 'each'}[form] %}
 {% set switch = {'yd': 'Sell it by the yard', 'fq': 'Sell fat quarters', 'pc': 'Sell it in the shop'}[form] %}
 <div class="sellrow">
-  <label class="what" for="price_{{ form }}">Your price {{ per }}</label>
+  <label class="what" for="price_{{ form }}">Selling price {{ per }}</label>
   <input type="text" id="price_{{ form }}" name="price_{{ form }}" inputmode="decimal" value="{{ plain_money(w.price) if w else (f['price_' ~ form] or '') }}" placeholder="{{ {'yd': '12.50', 'fq': '3.75', 'pc': '14.00'}[form] }}">
   <label class="toggle"><input type="checkbox" name="sell_{{ form }}" value="1" {{ 'checked' if (w.on if w else f['sell_' ~ form] == '1') }}><i aria-hidden="true"></i><span>{{ switch }}</span></label>
   <p class="keepline" data-keep="{{ form }}">{% if w %}{% if w.cost is none %}{{ 'No cost yet, so there’s no telling what you keep.' if w.price else 'No cost yet.' }}{% elif w.price %}Costs you {{ usd(w.cost) }}. <b class="{{ 'bad' if w.keeps < 0 else 'good' }}">You keep {{ usd(w.keeps) }} {{ per }}.</b>{% else %}Costs you {{ usd(w.cost) }} {{ per }}{{ ' (a guess)' if w.state == 'estimated' }}.{% endif %}{% endif %}</p>
 </div>
+{%- endmacro %}
+{# Which shipping charge a thing she sells uses: her standard one, or a shipping profile she's made (More > Shipping prices). #}
+{% macro ship_pick(profiles, chosen=None) -%}
+<label>Shipping <select name="ship_profile_id">
+  <option value="">Standard shipping ({{ money(SS.shipping_flat) }})</option>
+  {% for pr in profiles %}<option value="{{ pr.id }}" {{ 'selected' if chosen|string == pr.id|string }}>{{ pr.name }} ({{ money(pr.price) }})</option>{% endfor %}</select></label>
+<p class="fine" style="margin:-6px 0 0">What the shopper pays to have it shipped. <a href="{{ url_for('admin_settings') }}#shipping">{{ 'Add or change shipping profiles' if profiles else 'Make shipping profiles, like Media mail or a Priority box' }}</a></p>
 {%- endmacro %}

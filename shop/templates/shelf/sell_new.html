@@ -1,6 +1,7 @@
 {% extends "shelf/base.html" %}
 {# Something new to sell: first what it is, then a short screen. A kit or a bundle goes on to its recipe.
    The shop's full product form (several photos, colors, shipping sizes) is still there behind "name and photo". #}
+{% from "shelf/_bits.html" import ship_pick with context %}
 {% block title %}Add something to sell{% endblock %}
 {% block wrapclass %}narrow{% endblock %}
 {% block shelf %}
@@ -22,9 +23,10 @@
     <span>Add a photo</span><span class="again" hidden>Change the photo</span></label>
   <input type="hidden" name="photo_data" value="{{ f.photo_data or '' }}">
   <label class="bigfield">Name <input type="text" name="name" value="{{ f.name or '' }}" required maxlength="120" placeholder="{{ {'kit': 'Pasture Patchwork Quilt Kit', 'bundle': 'Meadow Fat Quarter Bundle', 'quilt': 'Nine-Patch Baby Quilt', 'crochet': 'Dishcloths, set of 3', 'other': 'Barn stickers, sheet of 6'}[what] }}"></label>
-  <label class="bigfield">Your price <input type="text" name="price" value="{{ f.price or '' }}" inputmode="decimal" required placeholder="{{ {'kit': '89.00', 'bundle': '24.00', 'quilt': '145.00', 'crochet': '16.00', 'other': '4.00'}[what] }}"></label>
+  <label class="bigfield">Selling price <input type="text" name="price" value="{{ f.price or '' }}" inputmode="decimal" required placeholder="{{ {'kit': '89.00', 'bundle': '24.00', 'quilt': '145.00', 'crochet': '16.00', 'other': '4.00'}[what] }}"></label>
   {% if what == 'quilt' %}<p class="fine" style="margin:0">A finished quilt is one of a kind: once it sells, it shows as Sold.</p>
   {% else %}<label>How many are ready to sell? <input type="text" name="ready" value="{{ f.ready or '' }}" inputmode="numeric" placeholder="leave blank for no limit"></label>{% endif %}
+  {{ ship_pick(profiles, f.ship_profile_id) }}
   {% if not made %}<label>What one costs you to make <input type="text" name="flat_cost" value="{{ f.flat_cost or '' }}" inputmode="decimal" placeholder="leave blank if you're not sure"></label>{% endif %}
   <label>A few words for shoppers <textarea name="description" rows="3" maxlength="2000">{{ f.description or '' }}</textarea></label>
   <label class="toggle"><input type="checkbox" name="hidden" value="1" {{ 'checked' if f.hidden == '1' }}><i aria-hidden="true"></i><span>Keep it hidden from shoppers for now</span></label>
