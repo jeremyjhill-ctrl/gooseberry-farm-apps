@@ -121,4 +121,9 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   are rows in private_event_payments only (not in the shop's sales-tax report: Square and the cash records have them).
 - "Release your usual days through" skips a day with a private event until Jeremy releases it himself.
 - QR ticket: the event page (once booked), the receipt and the order page show a QR that opens the event's staff page (`/event/<token>/qr.png` for emails), like a playdate ticket's.
+- After Jeremy tried it (Dec 30): pay_mode is 'full' | 'deposit' | 'none' (book only: a $0 shop order, which the shop's /pay finishes by
+  itself, so the receipt, QR and hello@ alert still go out). ask_people is 'optional' (default) | 'required' | 'no'; with no count the price
+  is the minimum and the rest is settled at the event (`needs_count` forces a count only when the amount due now can't be known without one).
+  before_minutes is prep time; prep and clean-up widen the block but customers only ever see start to end. staff_note shows on Today and the
+  day sheet as "Setup & notes". New columns come in through add_column (tested by upgrading a database made with 863a1c1 on Postgres).
 - `tests/private_events_test.py` (also on Postgres). Publish doesn't run it yet; Claude runs it before delivering.

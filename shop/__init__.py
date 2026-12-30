@@ -1406,6 +1406,9 @@ def create_app(store=None, farm=None):
         o = order_by_code(code)
         if o["status"] == "paid":
             return redirect(url_for("order", code=o["code"]))
+        if o["status"] == "pending" and cents(o["total"]) == 0 and (o.get("hold_expires") or "") > now().isoformat():
+            finish_order(o["id"], "free")  # nothing to pay (a private event booked with no deposit): the receipt still goes out
+            return redirect(url_for("order", code=o["code"]))
         if stripe:
             return pay_with_stripe(o)
         if o["status"] != "pending":
@@ -1599,7 +1602,7 @@ def create_app(store=None, farm=None):
         more = len(o["lines"]) - 1
         subject = "New order {} · {} · {}{}".format(money(o["total"]), o["name"], first, " + {} more".format(more) if more > 0 else "")
         how_paid = {"stripe": "by card through Stripe", "test_card": "with the TEST card (no real money)",
-                    "free": "nothing (it was free)"}.get(o["method"], o["method"] or "")
+                    "free": "nothing (nothing was due)"}.get(o["method"], o["method"] or "")
         lines = ["New order {}, paid {}.".format(fp.pretty_code(o["code"]), how_paid), ""]
         lines += ["Customer: {}".format(o["name"]), "Email: {}".format(o["email"])]
         if o.get("phone"):

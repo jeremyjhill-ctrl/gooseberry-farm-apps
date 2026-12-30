@@ -8,12 +8,12 @@
   <div class="row between">
     <div>
       <h1 style="font-size:26px">{{ e.title }}</h1>
-      <div style="font-weight:800">{{ long_date(e.date) }} · {{ when }}{% if e.after_minutes %} <span class="muted">(+{{ e.after_minutes }} min clean-up)</span>{% endif %}</div>
+      <div style="font-weight:800">{{ long_date(e.date) }} · {{ when }}{% if e.before_minutes or e.after_minutes %} <span class="muted">({% if e.before_minutes %}{{ e.before_minutes }} min prep{% endif %}{% if e.before_minutes and e.after_minutes %}, {% endif %}{% if e.after_minutes %}{{ e.after_minutes }} min clean-up{% endif %})</span>{% endif %}</div>
       <div class="muted">{{ e.name or 'The customer hasn’t filled in their details yet.' }}{% if e.phone %} · <a href="tel:{{ e.phone }}">{{ e.phone }}</a>{% endif %}{% if e.email %} · <a href="mailto:{{ e.email }}">{{ e.email }}</a>{% endif %}</div>
     </div>
     <div style="text-align:right">
       <div style="font-weight:800;font-size:18px;{{ 'color:var(--green-dk)' if sm.state == 'paid' }}{{ 'color:var(--red)' if sm.late }}">{{ sm.label }}</div>
-      {% if sm.booked %}<div class="muted">{{ money(sm.paid) }} paid of {{ money(sm.price) }} ({{ sm.people }} people)</div>{% endif %}
+      {% if sm.booked and sm.known %}<div class="muted">{{ money(sm.paid) }} paid of {{ money(sm.price) }} ({{ sm.people }} people)</div>{% elif sm.booked %}<div class="muted">{{ money(sm.paid) }} paid · no headcount yet</div>{% endif %}
     </div>
   </div>
   {% if sm.overpaid > 0 %}<div class="warn">They've paid {{ money(sm.overpaid) }} more than the price for {{ sm.people }} people. That's fine if their group got smaller (payments aren't refundable); if they paid twice by mistake, refund the extra in Stripe and mark it on the order.</div>{% endif %}
@@ -25,13 +25,13 @@
     <input type="text" id="link" value="{{ url }}" readonly style="flex:1;min-width:0" onfocus="this.select()">
     <button class="btn ghost" type="button" onclick="copy('link', this)">Copy link</button>
   </div>
-  {% set msg = "Here's your private booking link for " ~ long_date(e.date) ~ ", " ~ when ~ ": " ~ url ~ "\n\nEnter your details there and " ~ ("pay the deposit" if e.pay_mode == 'deposit' else "pay") ~ " to reserve your time. The terms are on that page too." %}
+  {% set msg = "Here's your private booking link for " ~ long_date(e.date) ~ ", " ~ when ~ ": " ~ url ~ "\n\nEnter your details there" ~ (" to reserve your time" if e.pay_mode == 'none' else (" and pay the deposit to reserve your time" if e.pay_mode == 'deposit' else " and pay to reserve your time")) ~ ". The terms are on that page too." %}
   <details>
     <summary style="cursor:pointer;font-weight:700">A message to send with it</summary>
     <textarea id="msg" rows="4" style="width:100%;margin-top:8px;border:1px solid #C9CEC0;border-radius:10px;padding:10px 12px;font-size:15px;font-family:inherit">{{ msg }}</textarea>
     <button class="btn ghost" type="button" onclick="copy('msg', this)">Copy message</button>
   </details>
-  <p class="muted" style="margin:0">Price: {{ rule }}{{ ' ' ~ tax_note if tax_note }}.{% if dep_rule %} {{ dep_rule|capitalize }} when they book; the balance is due by {{ long_date(sm.due) }}.{% else %} Paid in full when they book.{% endif %}</p>
+  <p class="muted" style="margin:0">Price: {{ rule }}{{ ' ' ~ tax_note if tax_note }}.{% if e.pay_mode == 'none' %} Nothing to pay when they book; settled up {{ sm.when_due }}.{% elif dep_rule %} {{ dep_rule|capitalize }} when they book; the rest is due {{ sm.when_due }}.{% else %} Paid in full when they book.{% endif %}</p>
   {% endif %}
 </section>
 
@@ -74,9 +74,15 @@
     <label>Day <input type="date" name="date" value="{{ e.date }}" required></label>
     <label>Starts <input type="time" name="start_time" value="{{ e.start_time }}" required></label>
     <label>Ends <input type="time" name="end_time" value="{{ e.end_time }}" required></label>
+  </div>
+  <div class="grid">
+    <label>Prep before (minutes) <input type="number" name="before_minutes" min="0" step="5" value="{{ e.before_minutes or 0 }}"></label>
     <label>Clean-up after (minutes) <input type="number" name="after_minutes" min="0" step="5" value="{{ e.after_minutes or 0 }}"></label>
   </div>
-  <p class="muted" style="margin:-6px 0 0">Playdate guests can't book arrivals that would overlap the event or its clean-up time: with groups staying {{ S.stay_minutes }} minutes, that means nobody arrives in the {{ S.stay_minutes }} minutes before it starts. The day doesn't need to be released, and "Release your usual days" skips it until you release it yourself.</p>
+  <p class="muted" style="margin:-6px 0 0">Only you see prep and clean-up time; the customer sees the start and end. Playdate guests can't book arrivals that would overlap any of it: with groups staying {{ S.stay_minutes }} minutes, nobody arrives in the {{ S.stay_minutes }} minutes before prep starts. The day doesn't need to be released, and "Release your usual days" skips it until you release it yourself.</p>
+  <label>Setup &amp; notes (only you see this; shows on Today and the day sheet)
+    <textarea name="staff_note" rows="2" style="border:1px solid #C9CEC0;border-radius:10px;padding:10px 12px;font-size:15px;font-family:inherit;font-weight:400" placeholder="e.g. set up 4 folding tables, goats in the front pen">{{ e.staff_note }}</textarea>
+  </label>
 
   <label>Event name (the customer sees this) <input type="text" name="title" value="{{ e.title }}" placeholder="e.g. Birthday party, Private visit"></label>
 
@@ -88,8 +94,9 @@
   <p class="muted" style="margin:-6px 0 0">They pay whichever is higher: with $200 minimum and $10 a person, 15 people is $200 and 31 people is $310. Use just one for a flat price or a straight per-person price. {% if S.tax_rate|float > 0 %}Sales tax is {{ 'added on top' if S.tax_mode != 'included' else 'included' }}, as with playdates.{% endif %}</p>
 
   <h3 style="margin:6px 0 0">Payment</h3>
-  <label class="inline"><input type="radio" name="pay_mode" value="full" {{ 'checked' if e.pay_mode != 'deposit' }} style="width:22px;height:22px;accent-color:var(--green);margin:0"> <span><b>Pay in full</b> when they book</span></label>
-  <label class="inline"><input type="radio" name="pay_mode" value="deposit" {{ 'checked' if e.pay_mode == 'deposit' }} style="width:22px;height:22px;accent-color:var(--green);margin:0"> <span><b>Deposit now</b>, the balance later</span></label>
+  <label class="inline"><input type="radio" name="pay_mode" value="deposit" {{ 'checked' if e.pay_mode == 'deposit' }} style="width:22px;height:22px;accent-color:var(--green);margin:0"> <span><b>Deposit now</b>, the rest later</span></label>
+  <label class="inline"><input type="radio" name="pay_mode" value="none" {{ 'checked' if e.pay_mode == 'none' }} style="width:22px;height:22px;accent-color:var(--green);margin:0"> <span><b>Nothing now</b>, just book (non-profits, field trips). They see what they'll owe at the event.</span></label>
+  <label class="inline"><input type="radio" name="pay_mode" value="full" {{ 'checked' if e.pay_mode not in ('deposit', 'none') }} style="width:22px;height:22px;accent-color:var(--green);margin:0"> <span><b>Pay in full</b> when they book (the minimum, or their count if you ask for it)</span></label>
   <div class="grid" id="dep">
     <label>Deposit
       <select name="deposit_how" id="deposit_how">
@@ -99,26 +106,34 @@
     </label>
     <label id="pct_box">Percent <input type="text" name="deposit_pct" inputmode="decimal" value="{{ ('%g' % (e.deposit_pct|float)) if e.deposit_pct not in (none, '') else 50 }}"></label>
     <label id="flat_box">Amount <input type="text" name="deposit_flat" inputmode="decimal" value="{{ ('%g' % (e.deposit_flat|float)) if e.deposit_flat not in (none, '') else '' }}" placeholder="$100"></label>
-    <label>Balance due (days before) <input type="number" name="balance_days" min="0" value="{{ e.balance_days or 0 }}"></label>
   </div>
-  <p class="muted" style="margin:-6px 0 0" id="dep_note">0 days means the balance is due the day of the event; 7 means a week before. The customer sees the date ("Balance due by Saturday, May 2"), can pay it on their link, or pays at the farm and you record it above.</p>
+  <div class="grid">
+    <label>The rest is due (days before the event) <input type="number" name="balance_days" min="0" value="{{ e.balance_days or 0 }}"></label>
+  </div>
+  <p class="muted" style="margin:-6px 0 0">0 means it's settled up in person at the event; 7 means a week before (they see "due by Saturday, May 2"). They can pay it on their link, or pay at the farm and you record it above.</p>
 
   <h3 style="margin:6px 0 0">Group</h3>
+  <label>Ask the customer how many are coming?
+    <select name="ask_people" style="max-width:420px">
+      <option value="optional" {{ 'selected' if e.ask_people not in ('required', 'no') }}>Yes, a rough guess (optional)</option>
+      <option value="no" {{ 'selected' if e.ask_people == 'no' }}>No, we'll count on the day</option>
+      <option value="required" {{ 'selected' if e.ask_people == 'required' }}>Yes, they must answer</option>
+    </select>
+  </label>
+  <p class="muted" style="margin:-6px 0 0">Without a count, the price is the minimum and the rest is settled up for the people who come. Enter the headcount on the day and the balance follows it.{% if not new %}{% endif %}</p>
   <div class="grid">
-    <label>Group size <input type="number" name="people" min="1" value="{{ e.people if e.people else '' }}" placeholder="they enter it"></label>
+    <label>Group size <input type="number" name="people" min="1" value="{{ e.people if e.people else '' }}" placeholder="if you know it"></label>
     {% if not new %}<label>Headcount on the day <input type="number" name="final_people" min="1" value="{{ e.final_people if e.final_people else '' }}" placeholder="if it changed"></label>{% endif %}
   </div>
-  {% if not new %}<p class="muted" style="margin:-6px 0 0">Enter the headcount on the day if more (or fewer) came than they booked for: the price and balance follow it.</p>{% endif %}
-  <div class="grid">
+    <div class="grid">
     <label>Customer name <input type="text" name="name" value="{{ e.name }}" placeholder="they enter it"></label>
     <label>Email <input type="email" name="email" value="{{ e.email }}" placeholder="they enter it"></label>
     <label>Phone <input type="tel" name="phone" value="{{ e.phone }}" placeholder="they enter it"></label>
   </div>
 
   <label>Terms the customer agrees to
-    <textarea name="terms" id="terms" rows="7" style="border:1px solid #C9CEC0;border-radius:10px;padding:10px 12px;font-size:15px;font-family:inherit;font-weight:400">{{ e.terms or (DEPOSIT_TERMS if e.pay_mode == 'deposit' else FULL_TERMS) }}</textarea>
+    <textarea name="terms" id="terms" rows="7" style="border:1px solid #C9CEC0;border-radius:10px;padding:10px 12px;font-size:15px;font-family:inherit;font-weight:400">{{ e.terms or TERMS[e.pay_mode if e.pay_mode in TERMS else 'full'] }}</textarea>
   </label>
-  <label>Staff note (only you see this) <input type="text" name="staff_note" value="{{ e.staff_note }}" placeholder="e.g. wants the goats out, bringing their own cake"></label>
   <div><button class="btn">{{ 'Save and get the link' if new else 'Save' }}</button></div>
 </form>
 
@@ -141,14 +156,15 @@
 <script>
 function copy(id, btn){var el=document.getElementById(id);el.select();try{navigator.clipboard.writeText(el.value)}catch(x){document.execCommand('copy')}var t=btn.textContent;btn.textContent='Copied';setTimeout(function(){btn.textContent=t},1500);}
 (function(){
-  var how=document.getElementById('deposit_how'), dep=document.getElementById('dep'), note=document.getElementById('dep_note'),
-      terms=document.getElementById('terms'), D={{ DEPOSIT_TERMS|tojson }}, F={{ FULL_TERMS|tojson }};
+  var how=document.getElementById('deposit_how'), dep=document.getElementById('dep'),
+      terms=document.getElementById('terms'), T={{ TERMS|tojson }};
   function mode(){var r=document.querySelector('input[name=pay_mode]:checked');return r?r.value:'full';}
   function show(){
-    var d=mode()==='deposit'; dep.style.display=d?'':'none'; note.style.display=d?'':'none';
+    var m=mode(); dep.style.display=m==='deposit'?'':'none';
     document.getElementById('pct_box').style.display=how.value==='pct'?'':'none';
     document.getElementById('flat_box').style.display=how.value==='flat'?'':'none';
-    var t=terms.value.replace(/\r/g,'').trim(); if(d&&t===F)terms.value=D; if(!d&&t===D)terms.value=F;
+    var t=terms.value.replace(/\r/g,'').trim();
+    for(var k in T){ if(t===T[k] && k!==m){ terms.value=T[m]; break; } }  // swap the usual wording, never your own
   }
   how.addEventListener('change',show);
   Array.prototype.forEach.call(document.querySelectorAll('input[name=pay_mode]'),function(r){r.addEventListener('change',show)});

@@ -15,8 +15,13 @@ Both reach the booking rules in one place: sfor() in app.py gives each day's set
 logic.windows_for() marks the arrival windows they cover. Everything else (the guest's list of times,
 fits(), the day sheet, moving a booking) follows from that.
 
-Money: a price is "a minimum, or so much a person, whichever is higher". A deposit is a set amount or a
-percent of the minimum. The balance is due a set number of days before the event (0 = the day of). Amounts
+Money: a price is "a minimum, or so much a person, whichever is higher". Staff choose how the customer pays when
+they book: in full, a deposit (a set amount or a percent of the minimum), or nothing now (book only, for non-profits
+and field trips). Staff also choose whether the customer is asked how many are coming: a rough guess, a must-answer,
+or not at all, since people rarely know for sure; until someone enters a count, the price is the minimum and the rest
+is settled up at the event. The balance is due a set number of days before the event (0 = the day of). Booking with
+nothing to pay still makes a $0 shop order, so the customer gets the same receipt (terms, QR ticket) and the farm
+the same hello@ alert. Prep time before and clean-up time after are only for staff; customers see start to end. Amounts
 here are prices before tax (the playdate tax setting adds tax on top, or counts it as included); an online
 payment's tax is on its shop order. Card payments count once their shop order is paid. Cash, Square and
 check payments are recorded here only (they're in Square or the cash box already, not in the shop's
@@ -39,6 +44,7 @@ CREATE TABLE IF NOT EXISTS private_events (
   start_time TEXT NOT NULL,            -- HH:MM
   end_time TEXT NOT NULL,
   after_minutes INTEGER DEFAULT 0,     -- clean-up time after it, kept free of playdate arrivals too
+  before_minutes INTEGER DEFAULT 0,    -- prep time before it (the customer never sees prep or clean-up)
   title TEXT DEFAULT 'Private event',  -- what the customer sees: "Birthday party"
   name TEXT DEFAULT '', email TEXT DEFAULT '', phone TEXT DEFAULT '',
   people INTEGER,                      -- the group size they booked for
@@ -47,7 +53,8 @@ CREATE TABLE IF NOT EXISTS private_events (
   staff_note TEXT DEFAULT '',          -- only staff see this
   price_min REAL DEFAULT 0,            -- "$200 minimum"
   price_per REAL DEFAULT 0,            -- "$10 a person" (the higher of the two is the price)
-  pay_mode TEXT DEFAULT 'full',        -- 'full' when they book | 'deposit' now and the balance later
+  pay_mode TEXT DEFAULT 'full',        -- 'full' when they book | 'deposit' now and the balance later | 'none' book only
+  ask_people TEXT DEFAULT 'optional',  -- ask the customer how many: 'optional' (a guess) | 'required' | 'no' 
   deposit_pct REAL,                    -- deposit as a percent of the minimum
   deposit_flat REAL,                   -- or a set amount
   balance_days INTEGER DEFAULT 0,      -- balance due this many days before (0 = the day of the event)
@@ -79,16 +86,23 @@ CREATE TABLE IF NOT EXISTS day_blocks (
 """
 
 DEPOSIT_TERMS = (
-    "Your deposit reserves this date and time just for your group, so it isn't refundable.\n\n"
+    "Your deposit is a booking fee. It reserves this date and time just for your group, so it isn't refundable.\n\n"
+    "The rest of the price depends on how many people come. We'll settle up with you in person at your event, "
+    "or you can pay it on your event page.\n\n"
     "If the weather means we can't hold your event, we'll choose a new date together. We can't give a refund "
-    "because of weather.\n\n"
-    "The final price is based on how many people come. The balance is due by the date on your event page.")
+    "because of weather.")
+NONE_TERMS = (
+    "There's nothing to pay now. Your booking reserves this date and time just for your group.\n\n"
+    "The price depends on how many people come, and we'll settle up with you in person at your event.\n\n"
+    "If the weather means we can't hold your event, we'll choose a new date together. If your plans change, "
+    "please let us know as soon as you can.")
 FULL_TERMS = (
     "Your payment reserves this date and time just for your group, so it isn't refundable.\n\n"
     "If the weather means we can't hold your event, we'll choose a new date together. We can't give a refund "
     "because of weather.\n\n"
     "The price is based on how many people come. If more people come than you paid for, we'll settle the "
-    "difference on the day.")
+    "difference in person at your event.")
+TERMS = {"full": FULL_TERMS, "deposit": DEPOSIT_TERMS, "none": NONE_TERMS}
 
 METHODS = {"online": "Card (online)", "cash": "Cash", "square": "Square", "check": "Check", "other": "Other"}
 HOLD_MINUTES = 30  # an unfinished card payment is dropped after this (as the shop's checkout does)
@@ -96,6 +110,10 @@ HOLD_MINUTES = 30  # an unfinished card payment is dropped after this (as the sh
 
 def ensure_schema(con):
     con.executescript(SCHEMA)
+    from farm_passes import add_column
+    # Dec 30, 2026 (after Jeremy tried it): prep time, and asking for the group size is up to staff.
+    add_column(con, "private_events", "before_minutes", "INTEGER DEFAULT 0")
+    add_column(con, "private_events", "ask_people", "TEXT DEFAULT 'optional'")
 
 
 # ---------------------------------------------------------------- money
@@ -109,15 +127,30 @@ def price_for(e, people):
     return r2(max(float(e["price_min"] or 0), float(e["price_per"] or 0) * int(people or 0)))
 
 
+def needs_count(e):
+    """True when the price due now can't be worked out without the group size."""
+    if e.get("ask_people") == "required":
+        return True
+    if e["pay_mode"] == "full":
+        return not float(e["price_min"] or 0)
+    if e["pay_mode"] == "deposit":
+        return e.get("deposit_flat") in (None, "") and not float(e["price_min"] or 0)
+    return False
+
+
 def deposit_for(e, people):
+    """What they pay when they book. Without a group size, the price is the minimum."""
+    if e["pay_mode"] == "none":
+        return 0.0
+    price = price_for(e, people) if people else r2(e["price_min"])
     if e["pay_mode"] != "deposit":
-        return price_for(e, people)
+        return price
     if e.get("deposit_flat") not in (None, ""):
         amount = float(e["deposit_flat"])
     else:
-        base = float(e["price_min"] or 0) or price_for(e, people)  # no minimum: a percent of their price
+        base = float(e["price_min"] or 0) or price  # no minimum: a percent of their price
         amount = base * float(e.get("deposit_pct") or 0) / 100.0
-    return r2(min(amount, price_for(e, people)))
+    return r2(min(amount, price)) if price else r2(amount)
 
 
 def due_date(e):
@@ -135,6 +168,8 @@ def price_rule(e, money):
 
 
 def deposit_rule(e, money):
+    if e["pay_mode"] == "none":
+        return "nothing"
     if e["pay_mode"] != "deposit":
         return ""
     if e.get("deposit_flat") not in (None, ""):
@@ -188,22 +223,28 @@ def summary(con, e, s, now_iso, money):
     pays = payments(con, e, now_iso)
     paid = r2(sum(p["counted"] for p in pays))
     people = e["final_people"] or e["people"] or 0
+    known = bool(people)  # until someone enters a count, the price is the minimum and the rest is settled at the event
     price = price_for(e, people) if people else r2(e["price_min"])
     balance = r2(max(0.0, price - paid))
     booked = e["status"] == "booked" or any(p["state"] == "paid" for p in pays)
     pending = next((p for p in reversed(pays) if p["state"] == "pending"), None)
+    when_due = "at the event" if not int(e.get("balance_days") or 0) else "by " + short_date(due_date(e))
     if e["status"] == "cancelled":
         state, label = "cancelled", "Cancelled"
     elif not booked:
-        state, label = "open", "Link sent, not paid yet"
+        state, label = "open", "Link sent, not booked yet"
+    elif not known:
+        state = "balance"
+        label = "Booked · {} paid · settle up {}".format(money(paid), when_due) if paid else "Booked · settle up {}".format(when_due)
     elif balance > 0:
-        state, label = "balance", "Booked · {} still due by {}".format(money(balance), short_date(due_date(e)))
+        state, label = "balance", "Booked · {} still due {}".format(money(balance), when_due)
     else:
         state, label = "paid", "Paid in full"
     rate = float(s.get("tax_rate") or 0)
     return {"payments": pays, "paid": paid, "people": people, "price": price, "balance": balance, "booked": booked,
             "pending": pending, "state": state, "label": label, "overpaid": r2(max(0.0, paid - price)) if booked else 0.0,
-            "due": due_date(e), "late": state == "balance" and due_date(e) < now_iso[:10],
+            "due": due_date(e), "late": state == "balance" and known and due_date(e) < now_iso[:10], "known": known,
+            "when_due": when_due,
             "plus_tax": rate > 0 and s.get("tax_mode") != "included"}
 
 
@@ -226,7 +267,8 @@ def blocks_on(con, d):
                     "label": (r["label"] or "").strip() or "Set aside"})
     for r in con.execute("SELECT * FROM private_events WHERE date=? AND status <> 'cancelled' ORDER BY start_time", (d,)):
         end = min(24 * 60 - 1, to_min(r["end_time"]) + int(r["after_minutes"] or 0))
-        out.append({"start": r["start_time"], "end": "{:02d}:{:02d}".format(end // 60, end % 60), "mode": "clear",
+        start = max(0, to_min(r["start_time"]) - int(r["before_minutes"] or 0))
+        out.append({"start": "{:02d}:{:02d}".format(start // 60, start % 60), "end": "{:02d}:{:02d}".format(end // 60, end % 60), "mode": "clear",
                     "label": "Private event"})
     return out
 
@@ -284,7 +326,11 @@ def register(pd):
         out = []
         for r in pd.db().execute("SELECT * FROM private_events WHERE date=? AND status <> 'cancelled' ORDER BY start_time", (day,)):
             e = dict(r)
-            out.append(dict(e, when=nice_range(e), sum=summ(e)))
+            prep = int(e.get("before_minutes") or 0)
+            clean = int(e.get("after_minutes") or 0)
+            out.append(dict(e, when=nice_range(e), sum=summ(e),
+                            prep_from=logic.nice_time(logic.from_min(max(0, to_min(e["start_time"]) - prep))) if prep else "",
+                            clean_until=logic.nice_time(logic.from_min(min(1439, to_min(e["end_time"]) + clean))) if clean else ""))
         return out
 
     def set_aside_on(day):
@@ -318,17 +364,29 @@ def register(pd):
                     con.execute("COMMIT")
                     return p["order_code"]
                 con.execute("UPDATE shop_orders SET status='expired', hold_expires=NULL WHERE id=? AND status='pending'", (p["order_id"],))
-            label = {"deposit": "Private event deposit", "balance": "Private event balance"}.get(what, "Private event")
+            label = {"deposit": "Private event deposit", "balance": "Private event balance",
+                     "booking": "Private event booking"}.get(what, "Private event")
             if e["title"] and e["title"].strip().lower() != "private event":
                 label += ": " + e["title"].strip()
             people = e["final_people"] or e["people"] or 0
-            answers = [{"q": "Date", "a": long_date(e["date"])}, {"q": "Time", "a": nice_range(e)},
-                       {"q": "Group", "a": "{} {}".format(people, "person" if people == 1 else "people")}]
-            if what == "deposit":
-                rest = r2(max(0.0, price_for(e, people) - amount))
-                if rest > 0:
-                    answers.append({"q": "Balance", "a": "{}{} due by {}".format(
-                        money(rest), " " + tax_note(s) if tax_note(s) == "plus tax" else "", long_date(due_date(e)))})
+            answers = [{"q": "Date", "a": long_date(e["date"])}, {"q": "Time", "a": nice_range(e)}]
+            if people:
+                answers.append({"q": "Group", "a": "About {} {}".format(people, "person" if people == 1 else "people")
+                                if not e["final_people"] and e.get("ask_people") != "required" else
+                                "{} {}".format(people, "person" if people == 1 else "people")})
+            when_due = ("in person at your event" if not int(e.get("balance_days") or 0)
+                        else "by " + long_date(due_date(e)))
+            if what == "booking":
+                answers.append({"q": "To pay", "a": "Nothing now. The price ({}) is settled up {}.".format(price_rule(e, money), when_due)})
+            elif what in ("deposit", "full"):
+                if people:
+                    rest = r2(max(0.0, price_for(e, people) - amount))
+                    if rest > 0:
+                        answers.append({"q": "Balance", "a": "{}{} due {}".format(
+                            money(rest), " " + tax_note(s) if tax_note(s) == "plus tax" else "", when_due)})
+                elif e["price_per"]:
+                    answers.append({"q": "The rest", "a": "Depends on how many people come ({}); settled up {}".format(
+                        price_rule(e, money), when_due)})
             answers.append({"q": "Your event page", "a": event_url(e), "link": True, "label": "See your event",
                             "img": url_for("private_event_qr", token=e["token"], _external=True)})
             key = os.environ.get("FARM_STRIPE_SECRET_KEY", "").strip()
@@ -378,7 +436,10 @@ def register(pd):
         errors, f = [], request.form
         if request.method == "POST" and not sm["booked"]:
             name, email, phone = f.get("name", "").strip(), f.get("email", "").strip(), f.get("phone", "").strip()
-            people = people_from(f, errors)
+            if needs_count(e) or (f.get("people") or "").strip():
+                people = people_from(f, errors)
+            else:
+                people = e["people"]  # a guess is optional (or not asked): keep whatever staff entered
             if not name:
                 errors.append("Please enter your name.")
             if "@" not in email or "." not in email.split("@")[-1]:
@@ -390,13 +451,11 @@ def register(pd):
                             (name[:120], email[:200], phone[:40], people, f.get("notes", "").strip()[:1000], now_iso(), e["id"]))
                 e = event_by_id(con, e["id"])
                 amount = deposit_for(e, people)
-                if amount <= 0:  # nothing to pay (a free event): it's booked
-                    con.execute("UPDATE private_events SET status='booked' WHERE id=?", (e["id"],))
-                    return redirect(url_for("private_event", token=token))
-                return to_payment(start_payment(e, "deposit" if e["pay_mode"] == "deposit" else "full", amount,
-                                                 request.remote_addr or ""))
+                what = "booking" if amount <= 0 else ("deposit" if e["pay_mode"] == "deposit" else "full")
+                # Nothing to pay still goes through a $0 shop order: the same receipt (terms, QR ticket) and hello@ alert.
+                return to_payment(start_payment(e, what, max(0.0, amount), request.remote_addr or ""))
         return render_template("private_event.html", e=e, sm=sm, errors=errors, f=f, tax_note=tax_note(s),
-                               qr=pd.qr_svg(staff_url(e)) if sm["booked"] else None,
+                               qr=pd.qr_svg(staff_url(e)) if sm["booked"] else None, needs_count=needs_count(e),
                                rule=price_rule(e, money), dep_rule=deposit_rule(e, money),
                                terms=[t for t in (e["terms"] or "").split("\n\n") if t.strip()],
                                when=nice_range(e), long_date=long_date, short_date=short_date, due=due_date(e))
@@ -417,11 +476,11 @@ def register(pd):
             abort(404)
         if not summ(e)["booked"]:
             return redirect(url_for("private_event", token=token))
-        errors = []
-        people = people_from(request.form, errors)
-        if errors:
-            return redirect(url_for("private_event", token=token))
-        if not e["final_people"]:
+        if (request.form.get("people") or "").strip() and e.get("ask_people") != "no" and not e["final_people"]:
+            errors = []
+            people = people_from(request.form, errors)
+            if errors:
+                return redirect(url_for("private_event", token=token))
             con.execute("UPDATE private_events SET people=? WHERE id=?", (people, e["id"]))
         e = event_by_id(con, e["id"])
         sm = summ(e)
@@ -458,6 +517,7 @@ def register(pd):
             return max(0, n)
 
         v["after_minutes"] = num("after_minutes", True, 0)
+        v["before_minutes"] = num("before_minutes", True, 0)
         v["title"] = (f.get("title") or "").strip()[:80] or "Private event"
         v["name"], v["email"], v["phone"] = (f.get("name") or "").strip()[:120], (f.get("email") or "").strip()[:200], (f.get("phone") or "").strip()[:40]
         v["people"] = num("people", True)
@@ -465,7 +525,8 @@ def register(pd):
         v["price_min"], v["price_per"] = num("price_min", blank=0), num("price_per", blank=0)
         if not v["price_min"] and not v["price_per"]:
             errors.append("Enter a minimum charge, a price per person, or both.")
-        v["pay_mode"] = "deposit" if f.get("pay_mode") == "deposit" else "full"
+        v["pay_mode"] = f.get("pay_mode") if f.get("pay_mode") in ("deposit", "none") else "full"
+        v["ask_people"] = f.get("ask_people") if f.get("ask_people") in ("required", "no") else "optional"
         v["deposit_flat"] = num("deposit_flat") if f.get("deposit_how") == "flat" else None
         v["deposit_pct"] = num("deposit_pct") if f.get("deposit_how") != "flat" else None
         if v["pay_mode"] == "deposit":
@@ -477,14 +538,17 @@ def register(pd):
                 errors.append("The deposit can't be more than 100%.")
         v["balance_days"] = min(365, num("balance_days", True, 0))
         terms = (f.get("terms") or "").replace("\r", "").strip()
-        v["terms"] = terms or (DEPOSIT_TERMS if v["pay_mode"] == "deposit" else FULL_TERMS)
+        v["terms"] = terms or TERMS[v["pay_mode"]]
         v["staff_note"] = (f.get("staff_note") or "").strip()[:1000]
         return v, errors
 
-    def warn_overlaps(d, start, end, after, skip=None):
+    def warn_overlaps(e, skip=None):
+        """Flash what an event's time (with prep and clean-up) runs into on its day. Nobody is moved."""
         s = pd.get_settings()
-        end_m = to_min(end) + int(after or 0)
-        groups, events = overlaps(pd.db(), d, start, "{:02d}:{:02d}".format(end_m // 60, end_m % 60), int(s["stay_minutes"]), skip)
+        d = e["date"]
+        start_m = max(0, to_min(e["start_time"]) - int(e.get("before_minutes") or 0))
+        end_m = min(1439, to_min(e["end_time"]) + int(e.get("after_minutes") or 0))
+        groups, events = overlaps(pd.db(), d, logic.from_min(start_m), logic.from_min(end_m), int(s["stay_minutes"]), skip)
         if groups:
             flash("Heads up: {} playdate group{} ({} people) already booked on {} would still be on the farm then: {}. "
                   "Nobody was moved; contact them if they need to change.".format(
@@ -522,17 +586,17 @@ def register(pd):
                 cur = con.execute("INSERT INTO private_events({}) VALUES ({})".format(", ".join(cols), ", ".join("?" * len(cols))),
                                   [token, now_iso(), "open"] + list(v.values()))
                 flash("Saved. Send the customer the link below.")
-                warn_overlaps(v["date"], v["start_time"], v["end_time"], v["after_minutes"], cur.lastrowid)
+                warn_overlaps(v, cur.lastrowid)
                 return redirect(url_for("admin_event", eid=cur.lastrowid))
             for x in errors:
                 flash(x)
         d = request.args.get("date", "")
-        blank = {"date": d, "start_time": "", "end_time": "", "after_minutes": 0, "title": "Private event", "price_min": "",
-                 "price_per": "", "pay_mode": "full", "deposit_pct": 50, "deposit_flat": None, "balance_days": 0,
+        blank = {"date": d, "start_time": "", "end_time": "", "after_minutes": 0, "before_minutes": 0, "title": "Private event",
+                 "price_min": "", "price_per": "", "pay_mode": "full", "ask_people": "optional", "deposit_pct": 50, "deposit_flat": None, "balance_days": 0,
                  "terms": "", "name": "", "email": "", "phone": "", "people": None, "final_people": None, "staff_note": ""}
         if request.method == "POST":
             blank.update({k: f.get(k) for k in blank if k in f})
-        return render_template("admin_event.html", e=blank, new=True, sm=None, DEPOSIT_TERMS=DEPOSIT_TERMS, FULL_TERMS=FULL_TERMS)
+        return render_template("admin_event.html", e=blank, new=True, sm=None, TERMS=TERMS)
 
     @app.route("/admin/events/<int:eid>", methods=["GET", "POST"], endpoint="admin_event")
     @pd.admin_required
@@ -549,15 +613,16 @@ def register(pd):
             else:
                 con.execute("UPDATE private_events SET {} WHERE id=?".format(", ".join(k + "=?" for k in v)), list(v.values()) + [eid])
                 flash("Saved.")
-                if (v["date"], v["start_time"], v["end_time"], v["after_minutes"]) != (e["date"], e["start_time"], e["end_time"], e["after_minutes"] or 0):
-                    warn_overlaps(v["date"], v["start_time"], v["end_time"], v["after_minutes"], eid)
+                keys = ("date", "start_time", "end_time", "after_minutes", "before_minutes")
+                if [v[k] or 0 for k in keys] != [e.get(k) or 0 for k in keys]:
+                    warn_overlaps(v, eid)
                 return redirect(url_for("admin_event", eid=eid))
         sm = summ(e)
         s = pd.get_settings()
         return render_template("admin_event.html", e=e, new=False, sm=sm, url=event_url(e), when=nice_range(e),
                                long_date=long_date, short_date=short_date, rule=price_rule(e, money),
                                dep_rule=deposit_rule(e, money), first_due=deposit_for(e, e["people"] or 0),
-                               tax_note=tax_note(s), DEPOSIT_TERMS=DEPOSIT_TERMS, FULL_TERMS=FULL_TERMS,
+                               tax_note=tax_note(s), TERMS=TERMS,
                                shop_order_url=lambda code: request.script_root + "/shop/admin/orders/" + code)
 
     @app.post("/admin/events/<int:eid>/payment", endpoint="admin_event_payment")
@@ -604,7 +669,7 @@ def register(pd):
         elif to == "open":
             con.execute("UPDATE private_events SET status='open', cancelled_at=NULL WHERE id=?", (eid,))
             flash("Back on. Its link works again and its time is held.")
-            warn_overlaps(e["date"], e["start_time"], e["end_time"], e["after_minutes"], eid)
+            warn_overlaps(e, eid)
         elif to == "booked":
             con.execute("UPDATE private_events SET status='booked' WHERE id=?", (eid,))
             flash("Marked booked.")

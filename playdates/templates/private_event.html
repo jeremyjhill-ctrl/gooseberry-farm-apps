@@ -21,19 +21,27 @@
   <a class="btn" href="{{ request.script_root }}/shop/pay/{{ sm.pending.order_code }}">Finish paying</a>
 </div>
 {% endif %}
+{% set due_when = 'at your event' if not e.balance_days else 'by ' ~ long_date(due) %}
+{% set ask = e.ask_people != 'no' or needs_count %}
 <form method="post" class="card" id="book">
   <h2>Price</h2>
-  <p style="margin:0">{{ rule|capitalize }}{{ plus }}.</p>
-  <label>How many people are coming?
-    <input type="number" name="people" id="people" min="1" max="500" inputmode="numeric" required value="{{ f.people or e.people or '' }}" style="max-width:160px">
+  <p style="margin:0">{{ rule|capitalize }}{{ plus }}.{% if e.pay_mode == 'none' %} There's nothing to pay now: we'll settle up {{ due_when }}.{% endif %}</p>
+  {% if ask %}
+  <label>{{ 'How many people are coming?' if needs_count else 'About how many people are coming? (optional)' }}
+    <input type="number" name="people" id="people" min="1" max="500" inputmode="numeric" {{ 'required' if needs_count }} value="{{ f.people or e.people or '' }}" style="max-width:160px">
   </label>
+  {% if not needs_count %}<p class="muted" style="margin:-6px 0 0">A rough guess is fine. You don't need to know exactly: we'll settle up for everyone who comes {{ due_when }}.</p>{% endif %}
+  {% endif %}
   <div class="sum" style="display:flex;flex-direction:column;gap:6px" aria-live="polite">
-    <div><span>Price for <span id="n">{{ e.people or '…' }}</span> people</span><span id="price"></span></div>
-    {% if e.pay_mode == 'deposit' %}
+    {% if e.pay_mode == 'none' %}
+    <div class="total"><span>Due now</span><span>Nothing</span></div>
+    <div id="row_price"><span>Price for <span id="n"></span> people</span><span id="price"></span></div>
+    {% elif e.pay_mode == 'deposit' %}
     <div class="total"><span>Deposit due now{{ plus }}</span><span id="now"></span></div>
-    <div><span>Balance due by {{ long_date(due) }}{{ plus }}</span><span id="later"></span></div>
+    <div id="row_later"><span>The rest{{ plus }}, due {{ due_when }}</span><span id="later"></span></div>
     {% else %}
     <div class="total"><span>Due now{{ plus }}</span><span id="now"></span></div>
+    <div id="row_later"><span>Any extra people, settled up {{ due_when }}</span><span id="later"></span></div>
     {% endif %}
   </div>
 
@@ -48,23 +56,27 @@
   <h2 style="margin-top:8px">Terms</h2>
   {% for t in terms %}<p style="margin:0;font-size:14px">{{ t }}</p>{% endfor %}
   <label class="inline"><input type="checkbox" name="agree" required> <span><strong>I agree to these terms</strong></span></label>
-  <button class="btn big">Continue to payment</button>
+  <button class="btn big">{{ 'Book now' if e.pay_mode == 'none' else 'Continue to payment' }}</button>
 </form>
 <script>
 (function(){
   var min={{ e.price_min|float }}, per={{ e.price_per|float }}, mode="{{ e.pay_mode }}",
-      flat={{ e.deposit_flat|float if e.deposit_flat is not none else 'null' }}, pct={{ e.deposit_pct|float if e.deposit_pct is not none else 0 }};
+      flat={{ e.deposit_flat|float if e.deposit_flat is not none else 'null' }}, pct={{ e.deposit_pct|float if e.deposit_pct is not none else 0 }},
+      staffN={{ e.people|int if e.people else 0 }};
   var box=document.getElementById('people');
   function m(x){x=Math.round(x*100)/100;return '$'+(x%1?x.toFixed(2):x.toFixed(0)).replace(/\B(?=(\d{3})+(?!\d))/g,',');}
+  function set(id,v){var el=document.getElementById(id);if(el)el.textContent=v;}
+  function row(id,on){var el=document.getElementById(id);if(el)el.style.display=on?'':'none';}
   function show(){
-    var n=parseInt(box.value,10)||0, price=Math.max(min, per*n), now=price;
-    if(mode==='deposit'){ now = flat!==null ? flat : (min ? min : price)*pct/100; now=Math.min(now, price); }
-    document.getElementById('n').textContent = n || '…';
-    document.getElementById('price').textContent = n ? m(price) : '';
-    document.getElementById('now').textContent = n ? m(now) : '';
-    var l=document.getElementById('later'); if(l){ l.textContent = n ? m(price-now) : ''; }
+    var n=(box?parseInt(box.value,10):staffN)||0, price=n?Math.max(min, per*n):min, now=price;
+    if(mode==='deposit'){ now = flat!==null ? flat : (min ? min : price)*pct/100; if(price) now=Math.min(now, price); }
+    if(mode==='none'){ now=0; }
+    set('n', n); set('price', n ? m(price) : ''); row('row_price', mode==='none' && n);
+    set('now', m(now));
+    if(n){ set('later', m(Math.max(0, price-now))); row('row_later', price-now > 0.004); }
+    else { set('later', mode==='deposit' ? 'Depends on group size' : ''); row('row_later', mode==='deposit' || per > 0); }
   }
-  box.addEventListener('input', show); show();
+  if(box) box.addEventListener('input', show); show();
 })();
 </script>
 
@@ -76,32 +88,43 @@
   <p style="margin:0;font-size:14px">Show this at the gate when you arrive. On your phone is fine.</p>
 </section>
 {% endif %}
+{% set due_when = 'at your event' if not e.balance_days else 'by ' ~ long_date(due) %}
 <section class="card sum">
   <h2>Your event</h2>
+  {% if sm.known %}
   <div><span>Group</span><span>{{ sm.people }} {{ 'person' if sm.people == 1 else 'people' }}</span></div>
   <div><span>Price ({{ rule }})</span><span>{{ money(sm.price) }}</span></div>
   <div><span>Paid so far</span><span>{{ money(sm.paid) }}</span></div>
   {% if sm.balance > 0 %}
-  <div class="total"><span>Balance due by {{ long_date(due) }}{{ plus }}</span><span>{{ money(sm.balance) }}</span></div>
+  <div class="total"><span>Balance due {{ due_when }}{{ plus }}</span><span>{{ money(sm.balance) }}</span></div>
   {% else %}
   <div class="total"><span>Balance</span><span>Paid in full</span></div>
   {% endif %}
+  {% else %}
+  <div><span>Price</span><span>{{ rule|capitalize }}</span></div>
+  <div><span>Paid so far</span><span>{{ money(sm.paid) }}</span></div>
+  <div class="total"><span>The rest{{ plus }}</span><span>Settled up {{ due_when }}</span></div>
+  <div class="muted" style="display:block">It depends on how many people come, so there's no need to know exactly now.</div>
+  {% endif %}
 </section>
 
-{% if not e.final_people %}
+{% set can_count = e.ask_people != 'no' and not e.final_people %}
+{% if can_count or (sm.known and sm.balance > 0) %}
 <form method="post" action="{{ url_for('private_event_balance', token=e.token) }}" class="card">
-  {% if sm.balance > 0 %}
+  {% if sm.known and sm.balance > 0 %}
   <h2>Pay your balance</h2>
-  <p style="margin:0;font-size:14px">You can pay it here anytime before {{ long_date(due) }}{% if e.pay_mode == 'deposit' %}, or at the farm on the day{% endif %}. If your group size has changed, update it first.</p>
+  <p style="margin:0;font-size:14px">You can pay it here anytime{% if e.balance_days %} before {{ long_date(due) }}{% endif %}, or in person at your event.{% if can_count %} If your group size has changed, update it first.{% endif %}</p>
   {% else %}
-  <h2>Group size changed?</h2>
-  <p style="margin:0;font-size:14px">The price is {{ rule }}. If more people are coming, update your group size here.</p>
+  <h2>{{ 'Group size changed?' if sm.known else 'Know how many are coming?' }}</h2>
+  <p style="margin:0;font-size:14px">{% if sm.known %}The price is {{ rule }}. If more people are coming, update your group size here.{% else %}Only if you'd like to see your total now. Otherwise we'll count on the day.{% endif %}</p>
   {% endif %}
+  {% if can_count %}
   <div class="row">
-    <label>People coming <input type="number" name="people" min="1" max="500" inputmode="numeric" value="{{ sm.people }}" required style="max-width:140px"></label>
+    <label>People coming <input type="number" name="people" min="1" max="500" inputmode="numeric" value="{{ sm.people or '' }}" {{ 'required' if not (sm.known and sm.balance > 0) }} style="max-width:140px"></label>
     <button class="btn ghost" name="update" value="1" style="align-self:flex-end">Update</button>
   </div>
-  {% if sm.balance > 0 %}<button class="btn big" name="pay" value="1">Pay {{ money(sm.balance) }}{{ plus }}</button>{% endif %}
+  {% endif %}
+  {% if sm.known and sm.balance > 0 %}<button class="btn big" name="pay" value="1">Pay {{ money(sm.balance) }}{{ plus }}</button>{% endif %}
 </form>
 {% endif %}
 
