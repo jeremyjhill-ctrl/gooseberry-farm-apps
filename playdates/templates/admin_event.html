@@ -31,7 +31,7 @@
     <textarea id="msg" rows="4" style="width:100%;margin-top:8px;border:1px solid #C9CEC0;border-radius:10px;padding:10px 12px;font-size:15px;font-family:inherit">{{ msg }}</textarea>
     <button class="btn ghost" type="button" onclick="copy('msg', this)">Copy message</button>
   </details>
-  <p class="muted" style="margin:0">Price: {{ rule }}{{ ' ' ~ tax_note if tax_note }}.{% if e.pay_mode == 'none' %} Nothing to pay when they book; settled up {{ sm.when_due }}.{% elif dep_rule %} {{ dep_rule|capitalize }} when they book; the rest is due {{ sm.when_due }}.{% else %} Paid in full when they book.{% endif %}</p>
+  <p class="muted" style="margin:0">Price: {{ rule }}{{ ' ' ~ tax_note if tax_note }}.{% if e.pay_mode == 'none' %} Nothing to pay when they book; settled up {{ sm.when_due }}.{% elif dep_rule %} {{ dep_rule|first_up }} when they book; the rest is due {{ sm.when_due }}.{% else %} Paid in full when they book.{% endif %}</p>
   {% endif %}
 </section>
 
@@ -47,7 +47,7 @@
       <td>{{ METHODS[p.method] }}{% if p.order_code %} · <a href="{{ shop_order_url(p.order_code) }}">order {{ pretty_code(p.order_code) }}</a>{% endif %}{% if p.order_test %} <span class="muted">(test)</span>{% endif %}
         {% if p.state == 'pending' %}<div class="muted">On the payment page now</div>{% elif p.state == 'dropped' %}<div class="muted">Not finished (nothing charged)</div>{% endif %}
         {% if p.note %}<div class="muted">{{ p.note }}</div>{% endif %}</td>
-      <td>{{ p.what|capitalize }}</td>
+      <td>{{ p.what|first_up }}</td>
       <td class="num">{{ money(p.amount) }}{% if p.state == 'paid' and p.counted != p.amount %}<div class="muted">{{ money(p.counted) }} after refund</div>{% endif %}</td>
       <td>{% if p.method != 'online' %}<form method="post" action="{{ url_for('admin_event_payment_remove', eid=e.id, pid=p.id) }}" onsubmit="return confirm('Remove this payment?')"><button class="linkbtn" style="background:none;border:0;color:var(--red);cursor:pointer;font-weight:700">Remove</button></form>{% endif %}</td>
     </tr>

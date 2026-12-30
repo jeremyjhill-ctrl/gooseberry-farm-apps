@@ -126,4 +126,8 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   is the minimum and the rest is settled at the event (`needs_count` forces a count only when the amount due now can't be known without one).
   before_minutes is prep time; prep and clean-up widen the block but customers only ever see start to end. staff_note shows on Today and the
   day sheet as "Setup & notes". New columns come in through add_column (tested by upgrading a database made with 863a1c1 on Postgres).
+- Set-aside times repeat through a date on ticked days of the week (`days`, Python weekday numbers; none ticked = the first day's
+  weekday). Every day of one repeat shares a `series` code, so the Private events list shows it as one line with "Remove all"
+  (upcoming days only); single days are removed from the calendar's day editor. Use the `first_up` filter, not Jinja's `capitalize`
+  (which lowercases the rest: "Mon, wed, fri").
 - `tests/private_events_test.py` (also on Postgres). Publish doesn't run it yet; Claude runs it before delivering.

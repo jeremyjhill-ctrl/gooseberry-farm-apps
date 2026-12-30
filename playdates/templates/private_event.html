@@ -25,7 +25,7 @@
 {% set ask = e.ask_people != 'no' or needs_count %}
 <form method="post" class="card" id="book">
   <h2>Price</h2>
-  <p style="margin:0">{{ rule|capitalize }}{{ plus }}.{% if e.pay_mode == 'none' %} There's nothing to pay now: we'll settle up {{ due_when }}.{% endif %}</p>
+  <p style="margin:0">{{ rule|first_up }}{{ plus }}.{% if e.pay_mode == 'none' %} There's nothing to pay now: we'll settle up {{ due_when }}.{% endif %}</p>
   {% if ask %}
   <label>{{ 'How many people are coming?' if needs_count else 'About how many people are coming? (optional)' }}
     <input type="number" name="people" id="people" min="1" max="500" inputmode="numeric" {{ 'required' if needs_count }} value="{{ f.people or e.people or '' }}" style="max-width:160px">
@@ -101,7 +101,7 @@
   <div class="total"><span>Balance</span><span>Paid in full</span></div>
   {% endif %}
   {% else %}
-  <div><span>Price</span><span>{{ rule|capitalize }}</span></div>
+  <div><span>Price</span><span>{{ rule|first_up }}</span></div>
   <div><span>Paid so far</span><span>{{ money(sm.paid) }}</span></div>
   <div class="total"><span>The rest{{ plus }}</span><span>Settled up {{ due_when }}</span></div>
   <div class="muted" style="display:block">It depends on how many people come, so there's no need to know exactly now.</div>

@@ -423,6 +423,32 @@ t = slots("2027-03-21")
 check("farm-to-ourselves keeps earlier groups out too", "14:00" in t and "14:15" not in t and "16:00" in t, t)
 check("the calendar day editor lists set-aside times", "Field trip" in body(staff.get("/admin/calendar?edit=2027-03-21")))
 
+# Repeating on chosen days of the week.
+staff.post("/admin/blocks", data={"date": "2027-03-22", "start_time": "12:00", "end_time": "12:30", "mode": "arrivals", "label": "Feeding",
+                                  "until": "2027-03-28", "days": ["0", "1", "2", "3", "4", "5", "6"]})
+feed = q("SELECT * FROM day_blocks WHERE label='Feeding' ORDER BY date")
+check("every day for a week makes 7 days", [r["date"] for r in feed] == ["2027-03-{}".format(x) for x in range(22, 29)], [r["date"] for r in feed])
+check("all in one set", len({r["series"] for r in feed}) == 1 and feed[0]["series"])
+ev = body(staff.get("/admin/events"))
+check("the list shows the set as one line: every day, 7 days, Remove all", "<b>Every day</b>" in ev and "(7 days)" in ev and "Remove all" in ev, re.sub(r"\s+", " ", ev)[-3000:])
+check("and says so when it's saved", "7 days (every day), Mon, Mar 22 through Sun, Mar 28" in ev, re.findall(r'class="flash[^"]*">([^<]+)', ev))
+check("Sunday Mar 28 is covered too", "12:15" not in slots("2027-03-28") and "12:30" in slots("2027-03-28"), slots("2027-03-28"))
+staff.post("/admin/blocks", data={"date": "2027-03-29", "start_time": "09:00", "end_time": "10:00", "label": "Chores",
+                                  "until": "2027-04-11", "days": ["0", "2", "4"]})
+ch = [r["date"] for r in q("SELECT date FROM day_blocks WHERE label='Chores' ORDER BY date")]
+check("Mon, Wed, Fri for two weeks makes 6 days", ch == ["2027-03-29", "2027-03-31", "2027-04-02", "2027-04-05", "2027-04-07", "2027-04-09"], ch)
+check("listed as Mon, Wed, Fri", "<b>Mon, Wed, Fri</b>" in body(staff.get("/admin/events")))
+r = staff.post("/admin/blocks", data={"date": "2027-03-29", "start_time": "09:00", "end_time": "10:00", "label": "Nope",
+                                      "until": "2027-03-30", "days": ["5"]})
+check("ticked days that don't fall in the range are explained, nothing saved", not q("SELECT 1 FROM day_blocks WHERE label='Nope'")
+      and "None of the days you ticked" in body(staff.get("/admin/events")))
+r = staff.post("/admin/blocks", data={"date": "2027-03-29", "start_time": "15:00", "end_time": "16:00", "label": "One", "days": ["5"]})
+check("no repeat date: just that one day, not a set", [(x["date"], x["series"]) for x in q("SELECT date, series FROM day_blocks WHERE label='One'")] == [("2027-03-29", "")])
+staff.post("/admin/blocks/series/{}/delete".format(feed[0]["series"]))
+check("Remove all takes the whole set off", not q("SELECT 1 FROM day_blocks WHERE label='Feeding'") and "12:15" in slots("2027-03-28"))
+check("and nothing else", len(q("SELECT 1 FROM day_blocks WHERE label='Chores'")) == 6)
+check("an empty set code removes nothing", staff.post("/admin/blocks/series//delete").status_code in (404, 405) and len(q("SELECT 1 FROM day_blocks WHERE label='One'")) == 1)
+
 # ------------------------------------------------------------ the group size is up to staff
 eid5, r = new_event(date="2027-04-10", start_time="10:00", end_time="12:00", title="Birthday party", pay_mode="deposit",
                     deposit_how="pct", deposit_pct="50", ask_people="optional", balance_days="0")
@@ -475,15 +501,18 @@ if not os.environ.get("DATABASE_URL"):
     old = os.path.join(work, "old.db")
     con = sqlite3.connect(old)
     con.executescript(pe_mod.SCHEMA.replace("  before_minutes INTEGER DEFAULT 0,    -- prep time before it (the customer never sees prep or clean-up)\n", "")
-                      .replace("  ask_people TEXT DEFAULT 'optional',  -- ask the customer how many: 'optional' (a guess) | 'required' | 'no' \n", ""))
+                      .replace("  ask_people TEXT DEFAULT 'optional',  -- ask the customer how many: 'optional' (a guess) | 'required' | 'no' \n", "")
+                      .replace("  series TEXT DEFAULT '',              -- the same code on every day of one repeating set-aside time ('' = a single day)\n", ""))
+    con.execute("INSERT INTO day_blocks(date, start_time, end_time) VALUES ('2027-05-02', '12:00', '13:00')")
     con.execute("INSERT INTO private_events(token, date, start_time, end_time) VALUES ('x'||hex(randomblob(12)), '2027-05-02', '10:00', '12:00')")
     con.commit()
     cols_before = {r[1] for r in con.execute("PRAGMA table_info(private_events)")}
     pe_mod.ensure_schema(con)
     cols = {r[1] for r in con.execute("PRAGMA table_info(private_events)")}
     row = con.execute("SELECT before_minutes, ask_people FROM private_events").fetchone()
+    bcols_ok = con.execute("SELECT series FROM day_blocks").fetchone()[0] == ""
     check("an existing event (made with the first version) gets prep time 0 and 'a rough guess'",
-          "before_minutes" not in cols_before and {"before_minutes", "ask_people"} <= cols and tuple(row) == (0, "optional"), (cols_before, row))
+          "before_minutes" not in cols_before and {"before_minutes", "ask_people"} <= cols and tuple(row) == (0, "optional") and bcols_ok, (cols_before, row))
     con.close()
 
 print(json.dumps({"database": "postgres" if os.environ.get("DATABASE_URL") else "sqlite",

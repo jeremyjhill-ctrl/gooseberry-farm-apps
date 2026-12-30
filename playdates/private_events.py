@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS day_blocks (
   end_time TEXT NOT NULL,
   mode TEXT DEFAULT 'clear',           -- 'clear' farm to ourselves | 'arrivals' just no new arrivals
   label TEXT DEFAULT '',
+  series TEXT DEFAULT '',              -- the same code on every day of one repeating set-aside time ('' = a single day)
   created_at TEXT
 );
 """
@@ -114,6 +115,8 @@ def ensure_schema(con):
     # Dec 30, 2026 (after Jeremy tried it): prep time, and asking for the group size is up to staff.
     add_column(con, "private_events", "before_minutes", "INTEGER DEFAULT 0")
     add_column(con, "private_events", "ask_people", "TEXT DEFAULT 'optional'")
+    # Repeating set-aside times on chosen days of the week, removable as one set (Dec 30, 2026).
+    add_column(con, "day_blocks", "series", "TEXT DEFAULT ''")
 
 
 # ---------------------------------------------------------------- money
@@ -338,6 +341,8 @@ def register(pd):
 
     app.jinja_env.globals.update(private_on=private_on, set_aside_on=set_aside_on, METHODS=METHODS,
                                  short_range=logic.short_range)
+    # Jinja's capitalize lowercases the rest ("Mon, wed, fri"); this only raises the first letter.
+    app.jinja_env.filters["first_up"] = lambda s: (str(s)[:1].upper() + str(s)[1:]) if s else ""
 
     # ------------------------------------------------------------ the customer's page
 
@@ -569,7 +574,7 @@ def register(pd):
             + ("DESC" if show_past else "") + ", start_time", (today,))]
         for e in rows:
             e["when"], e["sum"] = nice_range(e), summ(e)
-        blocks = [dict(r) for r in con.execute("SELECT * FROM day_blocks WHERE date >= ? ORDER BY date, start_time", (today,))]
+        blocks = group_blocks([dict(r) for r in con.execute("SELECT * FROM day_blocks WHERE date >= ? ORDER BY date, start_time", (today,))])
         return render_template("admin_events.html", events=rows, blocks=blocks, show_past=show_past, today=today,
                                new_date=request.args.get("date") or "")
 
@@ -699,12 +704,20 @@ def register(pd):
         mode = "arrivals" if f.get("mode") == "arrivals" else "clear"
         label = (f.get("label") or "").strip()[:60]
         con = pd.db()
-        days = [day]
-        while until and days[-1] + dt.timedelta(days=7) <= until and len(days) < 60:
-            days.append(days[-1] + dt.timedelta(days=7))
+        # Repeat through a date on the ticked days of the week (Mon=0 ... Sun=6); none ticked = the first day's weekday.
+        weekdays = {int(x) for x in f.getlist("days") if x in ("0", "1", "2", "3", "4", "5", "6")} or {day.weekday()}
+        days, d = [], day
+        while d <= (until or day) and len(days) < 400:
+            if d == day and not until or d.weekday() in weekdays:
+                days.append(d)
+            d += dt.timedelta(days=1)
+        if not days:
+            flash("None of the days you ticked fall between {} and {}.".format(logic.nice_date(day.isoformat()), logic.nice_date(until.isoformat())))
+            return redirect(back)
+        series = secrets.token_hex(6) if len(days) > 1 else ""
         for d in days:
-            con.execute("INSERT INTO day_blocks(date, start_time, end_time, mode, label, created_at) VALUES (?,?,?,?,?,?)",
-                        (d.isoformat(), start, end, mode, label, now_iso()))
+            con.execute("INSERT INTO day_blocks(date, start_time, end_time, mode, label, series, created_at) VALUES (?,?,?,?,?,?,?)",
+                        (d.isoformat(), start, end, mode, label, series, now_iso()))
         stay = int(pd.get_settings()["stay_minutes"])
         hit = []
         for d in days:
@@ -714,12 +727,20 @@ def register(pd):
             hit += groups
         flash("Set aside {} on {}.".format(logic.short_range(start, end),
                                          logic.nice_date(day.isoformat()) if len(days) == 1 else
-                                         "{} {}s, {} through {}".format(len(days), day.strftime("%A"), logic.nice_date(days[0].isoformat()),
-                                                                        logic.nice_date(days[-1].isoformat()))))
+                                         "{} days ({}), {} through {}".format(len(days), which_days({x.weekday() for x in days}),
+                                                                          logic.nice_date(days[0].isoformat()), logic.nice_date(days[-1].isoformat()))))
         if hit:
             flash("Heads up: {} playdate group{} already booked in that time. Nobody was moved; contact them if they need to change.".format(
                 len(hit), "" if len(hit) == 1 else "s"))
         return redirect(back)
+
+    @app.post("/admin/blocks/series/<series>/delete", endpoint="admin_block_series_delete")
+    @pd.admin_required
+    def admin_block_series_delete(series):
+        """Removes every upcoming day of a repeating set-aside time at once."""
+        n = pd.db().execute("DELETE FROM day_blocks WHERE series=? AND series <> '' AND date >= ?", (series, pd.today().isoformat())).rowcount
+        flash("Removed {} day{}. Those times are open for playdates again.".format(n, "" if n == 1 else "s"))
+        return redirect(url_for("admin_events") + "#blocks")
 
     @app.post("/admin/blocks/<int:bid>/delete", endpoint="admin_block_delete")
     @pd.admin_required
@@ -753,6 +774,36 @@ def qr_png(data, scale=8):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+
+def which_days(weekdays):
+    """{0, 2, 4} -> 'Mon, Wed, Fri'; all seven -> 'every day'."""
+    if len(weekdays) == 7:
+        return "every day"
+    return ", ".join(DAY_NAMES[i] for i in sorted(weekdays, key=lambda i: (i + 1) % 7))  # Sunday first, like the calendar
+
+
+def group_blocks(rows):
+    """Upcoming set-aside times for the list: a repeating set is one line (its days, first and last date, how many)."""
+    out, sets = [], {}
+    for b in rows:
+        if not b.get("series"):
+            out.append(dict(b, count=1))
+            continue
+        g = sets.get(b["series"])
+        if g is None:
+            g = sets[b["series"]] = dict(b, count=0, last=b["date"], weekdays=set())
+            out.append(g)
+        g["count"] += 1
+        g["last"] = b["date"]
+        g["weekdays"].add(dt.date.fromisoformat(b["date"]).weekday())
+    for g in out:
+        if g["count"] > 1:
+            g["days_text"] = which_days(g["weekdays"])
+    return out
 
 
 def short(a, b):
