@@ -1514,6 +1514,7 @@ def create_app(store=None, farm=None):
             items.append({"qty": l["qty"], "name": l["name"], "amount": money(l["unit_price"] * l["qty"]),
                           "note": "; ".join(("A gift for " + g) if g else "For you" for g in gifts),
                           "answers": [{"q": a["q"], "a": a.get("a", ""), "label": a.get("label", ""),
+                                       "img": a["img"] if a.get("link") and str(a.get("img", "")).startswith(("https://", "http://")) else "",
                                        "url": answer_text(a, True) if a.get("photo") else (a.get("a", "") if a.get("link") else "")}
                                       for a in answers_of(l)]})
         passes = [{"title": p["title"], "gift_for": p["gift_for"], "code": fp.pretty_code(p["code"]),

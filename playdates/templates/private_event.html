@@ -69,6 +69,13 @@
 </script>
 
 {% else %}
+{% if qr %}
+<section class="card" style="align-items:center;text-align:center">
+  <h2>Your ticket</h2>
+  <div class="qr" style="width:200px;max-width:70vw">{{ qr|safe }}</div>
+  <p style="margin:0;font-size:14px">Show this at the gate when you arrive. On your phone is fine.</p>
+</section>
+{% endif %}
 <section class="card sum">
   <h2>Your event</h2>
   <div><span>Group</span><span>{{ sm.people }} {{ 'person' if sm.people == 1 else 'people' }}</span></div>

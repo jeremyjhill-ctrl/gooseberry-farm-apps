@@ -120,4 +120,5 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   report need nothing new. An event payment counts when its order is paid, less any refund marked on the order. Cash/Square/check payments
   are rows in private_event_payments only (not in the shop's sales-tax report: Square and the cash records have them).
 - "Release your usual days through" skips a day with a private event until Jeremy releases it himself.
+- QR ticket: the event page (once booked), the receipt and the order page show a QR that opens the event's staff page (`/event/<token>/qr.png` for emails), like a playdate ticket's.
 - `tests/private_events_test.py` (also on Postgres). Publish doesn't run it yet; Claude runs it before delivering.

@@ -26,6 +26,8 @@ import datetime as dt
 import json
 import os
 import secrets
+import struct
+import zlib
 
 import logic
 
@@ -249,7 +251,7 @@ def overlaps(con, d, start, end, stay, skip_event=None):
 
 def register(pd):
     """Adds private events and set-aside times to the playdate app (module `pd`)."""
-    from flask import abort, flash, redirect, render_template, request, url_for
+    from flask import Response, abort, flash, redirect, render_template, request, url_for
 
     import farm_passes as fp
     logic = pd.logic
@@ -271,6 +273,11 @@ def register(pd):
 
     def event_url(e):
         return url_for("private_event", token=e["token"], _external=True)
+
+    def staff_url(e):
+        """What the event's QR code opens: its staff page (balance, "Paid at the farm"). Like a playdate ticket's QR,
+        it only works for someone signed in to the admin."""
+        return url_for("admin_event", eid=e["id"], _external=True)
 
     def private_on(day):
         """A day's private events, for the Today page, the day sheet and the calendar."""
@@ -322,7 +329,8 @@ def register(pd):
                 if rest > 0:
                     answers.append({"q": "Balance", "a": "{}{} due by {}".format(
                         money(rest), " " + tax_note(s) if tax_note(s) == "plus tax" else "", long_date(due_date(e)))})
-            answers.append({"q": "Your event page", "a": event_url(e), "link": True, "label": "See your event"})
+            answers.append({"q": "Your event page", "a": event_url(e), "link": True, "label": "See your event",
+                            "img": url_for("private_event_qr", token=e["token"], _external=True)})
             key = os.environ.get("FARM_STRIPE_SECRET_KEY", "").strip()
             code = fp.new_code(con, "shop_orders")
             cur = con.execute("""INSERT INTO shop_orders(code, status, name, email, phone, ship_name, subtotal, shipping, tax, total,
@@ -388,9 +396,18 @@ def register(pd):
                 return to_payment(start_payment(e, "deposit" if e["pay_mode"] == "deposit" else "full", amount,
                                                  request.remote_addr or ""))
         return render_template("private_event.html", e=e, sm=sm, errors=errors, f=f, tax_note=tax_note(s),
+                               qr=pd.qr_svg(staff_url(e)) if sm["booked"] else None,
                                rule=price_rule(e, money), dep_rule=deposit_rule(e, money),
                                terms=[t for t in (e["terms"] or "").split("\n\n") if t.strip()],
                                when=nice_range(e), long_date=long_date, short_date=short_date, due=due_date(e))
+
+    @app.get("/event/<token>/qr.png", endpoint="private_event_qr")
+    def private_event_qr(token):
+        """The event's QR code as a picture, for the receipt email."""
+        e = event_by_token(pd.db(), token)
+        if not e or e["status"] == "cancelled" or not pd.qrcode:
+            abort(404)
+        return Response(qr_png(staff_url(e)), mimetype="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
     @app.post("/event/<token>/balance", endpoint="private_event_balance")
     def private_event_balance(token):
@@ -655,6 +672,22 @@ def event_days(con):
         a, b = r["start_time"], r["end_time"]
         out.setdefault(r["date"], []).append((a, b))
     return {d: [short(a, b) for a, b in v] for d, v in out.items()}
+
+
+def qr_png(data, scale=8):
+    """A QR code as a PNG picture for emails (same hand-written PNG as the shop's pass QR; needs only qrcode)."""
+    import qrcode
+    qr = qrcode.QRCode(border=2, box_size=1)
+    qr.add_data(data)
+    qr.make(fit=True)
+    matrix = qr.get_matrix()
+    size = len(matrix) * scale
+    raw = b"".join(b"\x00" + bytes(0 if matrix[y // scale][x // scale] else 255 for x in range(size)) for y in range(size))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
 def short(a, b):

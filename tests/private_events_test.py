@@ -165,6 +165,7 @@ check("it shows the terms (not refundable, weather)", "t refundable" in lp and "
 check("a wrong link is a 404", guest.get("/event/nope-not-a-real-link-at-all").status_code == 404)
 check("the link works while playdate booking is hidden", True)
 
+check("no QR ticket before they've paid", "Your ticket" not in lp)
 r = guest.post(link, data={"name": "Bob Visitor", "email": "bob@example.com", "phone": "4175550111", "people": "31"})
 check("they must agree to the terms", r.status_code == 200 and "agree to the terms" in body(r))
 r = guest.post(link, data={"name": "Bob Visitor", "email": "bob", "people": "31", "agree": "on"})
@@ -214,6 +215,16 @@ check("the order page links back to their event", 'See your event</a>' in op and
 
 lp = body(guest.get(link))
 check("their page now says they're booked", "You're booked" in lp and "Paid in full" in lp, lp[:3000])
+check("their page has a QR ticket to show at the gate", "Your ticket" in lp and 'aria-label="Ticket QR code"' in lp)
+import private_events  # noqa: E402
+qr = guest.get(link + "/qr.png")
+check("the QR picture is a PNG", qr.status_code == 200 and qr.headers["Content-Type"] == "image/png" and qr.data[:4] == b"\x89PNG")
+check("the QR opens the event's staff page (like a playdate ticket's)",
+      qr.data == private_events.qr_png("http://localhost/admin/events/{}".format(eid)))
+check("the receipt email shows the QR ticket", receipt and (link + "/qr.png") in (receipt["email_html"] or "") and "show this at the gate" in (receipt["email_html"] or ""))
+check("the order page shows the QR ticket too", (link + "/qr.png") in op)
+check("scanning it without signing in asks for the staff login", "/admin/login" in loc(guest.get("/admin/events/{}".format(eid))))
+check("a wrong link has no QR", guest.get("/event/nope-not-a-real-link-at-all/qr.png").status_code == 404)
 check("their page keeps the terms they agreed to", "Terms you agreed to" in lp)
 ap = body(staff.get("/admin/events/{}".format(eid)))
 check("staff see it paid in full", "Paid in full" in ap and "$310 paid of $310" in ap, re.sub(r"\s+", " ", ap)[:3000])
@@ -261,6 +272,9 @@ t = slots("2027-05-02")
 check("playdates start at 2 PM that day", t and t[0] == "14:00", t[:3])
 staff.post("/admin/calendar/day", data={"date": "2027-05-02", "first_arrival": "09:00", "close_time": "17:00", "max_on_farm": "", "gap_every": "0", "note": ""})
 t = all_times("2027-05-02")
+bp = body(guest.get("/book?date=2027-05-02&tickets=3"))
+check("released later, the event's times aren't on the guest page at all (not even greyed out)",
+      'value="10:30"' not in bp and "Private" not in bp and "private" not in bp.lower().replace("privacy", ""))
 check("even with earlier hours, no arrivals overlap the event", "09:00" in t and not any(x in t for x in ("09:15", "10:00", "11:45")) and "12:00" in t, t[:12])
 r = guest.post("/book/hold", data={"date": "2027-05-02", "start": "10:30", "tickets": 3, "under2": 0})
 check("asking for a time inside it directly is refused", not q("SELECT 1 FROM bookings WHERE date='2027-05-02' AND window_start='10:30'"))
@@ -340,6 +354,7 @@ check("their link shows the new date", "Saturday, March 27" in lp)
 # Cancel: link stops, time opens.
 staff.post("/admin/events/{}/status".format(eid2), data={"to": "cancelled"})
 check("a cancelled event's link stops working", "active anymore" in body(guest.get(link2)))
+check("and its QR stops working", guest.get(link2 + "/qr.png").status_code == 404)
 check("and its time opens for playdates", "13:00" in slots("2027-03-27"))
 check("and it's off the calendar", "private 1–3 PM" not in body(staff.get("/admin/calendar")))
 staff.post("/admin/events/{}/status".format(eid2), data={"to": "open"})
