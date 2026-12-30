@@ -94,7 +94,7 @@ def hold(client, tickets, used=set()):
 
 
 def details(client, code):
-    return client.post("/checkout/" + code, data={"name": "Pass Family", "email": "pass@example.com", "agree": "on"})
+    return client.post("/checkout/" + code, data={"name": "Pass Family", "email": "pass@example.com", "phone": "4175550100", "agree": "on"})
 
 
 # ---------------------------------------------------------------- Staci logs in and builds the catalog

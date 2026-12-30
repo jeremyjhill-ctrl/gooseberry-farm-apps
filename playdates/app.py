@@ -371,9 +371,9 @@ def checkout(code):
         name = request.form.get("name", "").strip()
         email = request.form.get("email", "").strip()
         phone = request.form.get("phone", "").strip()
-        sms_ok = 1 if request.form.get("sms_ok") else 0
+        sms_ok = 0 if request.form.get("no_texts") else 1  # booking texts unless they say no (Dec 30, 2026; see farm_texts.py)
         if not name: errors.append("Please enter your name.")
-        if sms_ok and not farm_texts.e164(phone): errors.append("To get texts, please enter a US mobile number (or untick the texts box).")
+        if not farm_texts.e164(phone): errors.append("Please enter your mobile number. We text your ticket and any weather changes.")
         if "@" not in email: errors.append("Please enter a valid email so we can send your tickets.")
         if not request.form.get("agree"): errors.append("Please agree to the ticket policy.")
         if not errors:

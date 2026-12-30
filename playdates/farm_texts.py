@@ -14,8 +14,10 @@ Setup (Render > Environment, never in chat or code):
   PLAYDATE_TEXTS   on   (off until playdates go live; the "Send a test text" button works either way)
 The number to send from is picked on Admin > Messages > Texting (it's not a secret, so it's a setting).
 
-Only people who ticked "text me" get texts (the box starts unticked: carriers expect real consent). Replies land in
-the Quo app like any text. A STOP reply is handled by Quo itself: it won't send them anything more, and the
+Only texts about a booking, never ads. Checkout asks for a mobile number and says right beside it that the ticket,
+the day-before reminder and weather changes are texted there (that disclosure, at the moment they give the number for
+the booking, is their consent for these informational texts); "Don't text me (email only)" opts out, with a warning.
+Replies land in the Quo app like any text. A STOP reply is handled by Quo itself: it won't send them anything more, and the
 message here says so.
 
 Quo's API (version 2026-03-30): POST /messages {content, from: "PN...", to: ["+1..."]}, GET /phone-numbers.

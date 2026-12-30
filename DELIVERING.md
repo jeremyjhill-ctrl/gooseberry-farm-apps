@@ -141,6 +141,7 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
 - Every text app.send() writes gets `text_status` (queued, sending, sent, waiting, failed, off) on its outbox row. A timer thread in each
   gunicorn worker (started at fork, and on a worker's first page as a backstop) sends queued texts and the day-before reminders. Both are
   claimed in the database first (outbox status, `bookings.reminder_sent_at`), so two workers or an overlapping publish never double-send.
-- Texts go only to bookings with sms_ok (the checkout box now starts unticked; a ticked box needs a real US mobile). "Text me my ticket"
+- Booking texts are the default: checkout requires a mobile number and discloses beside it what is texted (booking texts only, never ads);
+  "Don't text me (email only)" sets sms_ok=0, with a weather warning. Texts go only to bookings with sms_ok. "Text me my ticket"
   on the ticket page opts in later (3 per booking at most). Message a day's guests: texts to opted-in, email to all, each with their own link.
 - `tests/texts_test.py` (also on Postgres). Publish doesn't run it yet; Claude runs it before delivering.

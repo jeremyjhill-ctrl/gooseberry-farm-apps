@@ -104,9 +104,9 @@ def book(name, phone="", sms=False, tickets=2, day=None):
         if d:
             break
     code = loc(g.post("/book/hold", data={"date": d, "start": start, "tickets": tickets, "under2": 0})).rstrip("/").split("/")[-1]
-    data = {"name": name, "email": name.split(" ")[0].lower() + "@example.com", "phone": phone, "agree": "on"}
-    if sms:
-        data["sms_ok"] = "on"
+    data = {"name": name, "email": name.split(" ")[0].lower() + "@example.com", "phone": phone or "(417) 555-0999", "agree": "on"}
+    if not sms:
+        data["no_texts"] = "on"
     r = g.post("/checkout/" + code, data=data)
     if "/pay/" not in loc(r):
         return code, r
@@ -154,23 +154,28 @@ g = Client(wsgi.application)
 d, start = open_slot(g, 2)
 hcode = loc(g.post("/book/hold", data={"date": d, "start": start, "tickets": 2, "under2": 0})).rstrip("/").split("/")[-1]
 co = body(g.get("/checkout/" + hcode))
-box = re.search(r'<input type="checkbox" name="sms_ok"[^>]*>', co).group(0)
-check("the text-me box starts unticked", "checked" not in box, box)
-check("it says what they'll get and how to stop", "Text me my ticket, a reminder the day before, and any weather updates" in co and "Reply STOP" in co)
-r = g.post("/checkout/" + hcode, data={"name": "Bad Phone", "email": "bad@example.com", "phone": "555", "sms_ok": "on", "agree": "on"})
-check("ticking it with no real mobile number is refused", r.status_code == 200 and "US mobile number" in body(r))
-check("and the box stays ticked so they can fix the number", "checked" in re.search(r'<input type="checkbox" name="sms_ok"[^>]*>', body(r)).group(0))
+box = re.search(r'<input type="checkbox" name="no_texts"[^>]*>', co).group(0)
+check("booking texts are the default: the Don't-text-me box starts unticked", "checked" not in box, box)
+check("the mobile number is required", re.search(r'<input type="tel" name="phone"[^>]*required', co) is not None)
+check("beside it: what we text, booking texts only, never ads, and how to stop",
+      "text your ticket to this number, plus a reminder the day before and any weather changes" in co and "never ads" in co and "Reply STOP" in co)
+check("opting out shows a warning about weather", "you'll only hear by email" in co)
+r = g.post("/checkout/" + hcode, data={"name": "Bad Phone", "email": "bad@example.com", "phone": "555", "agree": "on"})
+check("no real mobile number: refused", r.status_code == 200 and "mobile number" in body(r))
+r = g.post("/checkout/" + hcode, data={"name": "Bad Phone", "email": "bad@example.com", "phone": "", "no_texts": "on", "agree": "on"})
+check("even when they say no to texts (we may need to call)", r.status_code == 200 and "mobile number" in body(r))
+check("and their no-texts choice stays ticked so they can fix the number", "checked" in re.search(r'<input type="checkbox" name="no_texts"[^>]*>', body(r)).group(0))
 
 c2, _ = book("Text Yes", "(417) 555-0123", sms=True)
 s = sends()
-check("a booking with texts ticked texts the ticket through Quo", len(s) == 1 and s[0]["body"]["to"] == ["+14175550123"]
+check("a booking texts the ticket through Quo", len(s) == 1 and s[0]["body"]["to"] == ["+14175550123"]
       and s[0]["body"]["from"] == "PNfarm123" and "/t/" + c2 in s[0]["body"]["content"], s)
 check("it doesn't clutter the Quo inbox (marked done until they reply)", s and s[0]["body"].get("inboxStatus") == "done")
 t2 = texts_for(c2)
 check("the Messages row says Texted, with Quo's message ID", t2[0]["text_status"] == "sent" and t2[0]["text_id"] == "AC1", t2)
 calls.clear()
 c3, _ = book("Text No", "(417) 555-0124", sms=False)
-check("no box ticked: no text at all", not sends() and not texts_for(c3))
+check("Don't text me: no text at all", not sends() and not texts_for(c3) and q("SELECT sms_ok FROM bookings WHERE code=?", c3)[0]["sms_ok"] == 0)
 check("the done page doesn't claim we texted them", "texted you" not in body(Client(wsgi.application).get("/done/" + c3)))
 
 msgs = body(staff.get("/admin/messages"))
@@ -293,7 +298,7 @@ run("UPDATE bookings SET date=? WHERE code=?", day, quiet)
 mg = body(staff.get("/admin/message-guests?date=" + day))
 groups_on_day = q("SELECT * FROM bookings WHERE date=? AND status='paid'", day)
 check("the page counts who'd get it", "{} groups booked".format(len(groups_on_day)) in mg, re.sub(r"\s+", " ", mg)[:1500])
-check("and shows who isn't opted in to texts", "not opted in" in mg)
+check("and shows who said no to texts, with their phone to call", "said no to texts: (417) 555-0190" in mg)
 check("the default message is the weather one, with their own link", "weather closes us" in mg and "{link}" in mg)
 check("nothing is sent until you preview", "Send to" not in mg)
 check("the default fits one text segment, even with the farm's full link", len("Gooseberry Bridge Farm: Sorry, weather closes us Wed, Mar 31. Your ticket is still good. Pick a new day: https://shop.gooseberrybridge.com/booking/ABCD2345") <= 160

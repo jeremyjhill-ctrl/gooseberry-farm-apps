@@ -291,7 +291,7 @@ check("before the party, 1:30 PM is bookable", "13:30" in d0, d0)
 # a playdate group already booked inside the party's time: staff are warned, nobody moved
 hr = guest.post("/book/hold", data={"date": "2027-03-20", "start": "13:30", "tickets": 2, "under2": 0})
 hcode = loc(hr).rstrip("/").split("/")[-1]
-guest.post("/checkout/" + hcode, data={"name": "Early Family", "email": "early@example.com", "agree": "on"})
+guest.post("/checkout/" + hcode, data={"name": "Early Family", "email": "early@example.com", "phone": "4175550100", "agree": "on"})
 guest.post("/pay/" + hcode, data={"card": "4242424242424242"})
 check("(setup) a family booked 1:30 PM", q("SELECT 1 FROM bookings WHERE date='2027-03-20' AND window_start='13:30' AND status='paid'"))
 eid2, r = new_event(date="2027-03-20", start_time="13:00", end_time="15:00", title="Birthday party", pay_mode="deposit",

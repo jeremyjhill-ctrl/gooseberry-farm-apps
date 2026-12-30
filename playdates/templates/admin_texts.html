@@ -4,7 +4,7 @@
 <a href="{{ url_for('admin_messages') }}" style="font-weight:700;text-decoration:none">‹ Messages</a>
 <section class="card">
   <h1 style="font-size:26px">Texting through Quo</h1>
-  <p class="muted" style="margin:0">Booking confirmations (with the ticket link), day-before reminders, moved bookings and weather messages go out as texts from your Quo number, to guests who tick "text me". Replies come into the Quo app like any text. It costs $0.01 per segment, from your Quo credits.</p>
+  <p class="muted" style="margin:0">Booking confirmations (with the ticket link), day-before reminders, moved bookings and weather messages go out as texts from your Quo number (booking texts only, never ads; guests can choose "Don't text me" at checkout). Replies come into the Quo app like any text. It costs $0.01 per segment, from your Quo credits.</p>
   <div class="scroll"><table>
     <tr><td>Connected to Quo</td><td>{% if st.key %}<b style="color:var(--green-dk)">Yes</b> (QUO_API_KEY is set){% else %}<b>Not yet.</b> In Quo: Workspace Settings › API › Generate API key. Then add it in Render › Environment as <code>QUO_API_KEY</code>.{% endif %}</td></tr>
     <tr><td>Sends from</td><td>{% if st.from_id %}<b>{{ nice_phone(st.from_number) }}</b>{% else %}<b>Not picked yet.</b> Use "Find my Quo numbers" below.{% endif %}</td></tr>
