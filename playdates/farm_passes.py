@@ -739,7 +739,8 @@ def register(pd):
 
     def admin_messages_clear():
         # Clear keeps emails that are still waiting to go out or weren't sent, so nothing is lost before it's dealt with.
-        pd.db().execute("DELETE FROM outbox WHERE NOT (channel='email' AND email_status IN ('waiting', 'sending', 'failed'))")
+        pd.db().execute("DELETE FROM outbox WHERE NOT (channel='email' AND email_status IN ('waiting', 'sending', 'failed')) "
+                        "AND NOT (channel='text' AND COALESCE(text_status, '') IN ('queued', 'waiting', 'sending', 'failed'))")
         return redirect(url_for("admin_messages"))
 
     app.view_functions["admin_messages_clear"] = pd.admin_required(admin_messages_clear)

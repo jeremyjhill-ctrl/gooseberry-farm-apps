@@ -131,3 +131,16 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
   (upcoming days only); single days are removed from the calendar's day editor. Use the `first_up` filter, not Jinja's `capitalize`
   (which lowercases the rest: "Mon, wed, fri").
 - `tests/private_events_test.py` (also on Postgres). Publish doesn't run it yet; Claude runs it before delivering.
+
+## Texts through Quo (Dec 30, 2026)
+- `playdates/farm_texts.py` (registered at the end of app.py, after private_events). Quo API version 2026-03-30 at https://api.quo.com:
+  `POST /messages {content, from: "PN...", to: ["+1..."], inboxStatus: "done"}`, `GET /phone-numbers`. Header `Authorization: <key>`
+  (no "Bearer") plus `Quo-Api-Version: 2026-03-30`. Stdlib only. Tests replace `farm_texts.call`; in FARM_TEST_MODE the real call refuses.
+- Render: `QUO_API_KEY` (secret) and `PLAYDATE_TEXTS=on` (off until playdates go live). The sending number (a PN id) is a setting picked on
+  Admin > Messages > Texting. The test-text button sends even while switched off.
+- Every text app.send() writes gets `text_status` (queued, sending, sent, waiting, failed, off) on its outbox row. A timer thread in each
+  gunicorn worker (started at fork, and on a worker's first page as a backstop) sends queued texts and the day-before reminders. Both are
+  claimed in the database first (outbox status, `bookings.reminder_sent_at`), so two workers or an overlapping publish never double-send.
+- Texts go only to bookings with sms_ok (the checkout box now starts unticked; a ticked box needs a real US mobile). "Text me my ticket"
+  on the ticket page opts in later (3 per booking at most). Message a day's guests: texts to opted-in, email to all, each with their own link.
+- `tests/texts_test.py` (also on Postgres). Publish doesn't run it yet; Claude runs it before delivering.

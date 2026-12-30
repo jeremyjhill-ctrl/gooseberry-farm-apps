@@ -1,0 +1,55 @@
+{% extends "admin_base.html" %}
+{% block title %}Message guests · {{ nice_date(day) }}{% endblock %}
+{% block body %}
+<a href="{{ url_for('admin_home', date=day) }}" style="font-weight:700;text-decoration:none">‹ Today</a>
+<form method="post" class="card" style="gap:14px">
+  <h1 style="font-size:26px">Message a day's guests</h1>
+  <p class="muted" style="margin:0">For weather, or anything every group booked that day needs to know. Texts go only to guests who opted in to texts; everyone gets the email.{% if not (st.on and st.key and st.from_id) %} <b>Texting isn't on yet</b>, so texts will only show on the Messages page.{% endif %}</p>
+  <div class="grid">
+    <label>Day <input type="date" name="date" value="{{ day }}" required></label>
+    <label>Arriving from (optional) <input type="time" name="from" value="{{ start }}"></label>
+    <label>Until (optional) <input type="time" name="to" value="{{ end }}"></label>
+  </div>
+  <div class="note"><b>{{ groups|length }} group{{ 's' if groups|length != 1 }} booked</b>{% if start or end %} in that time{% endif %}: {{ texting|length }} by text, {{ emailing|length }} by email.</div>
+
+  <label>Message
+    <textarea name="body" rows="5" maxlength="1600" style="border:1px solid #C9CEC0;border-radius:10px;padding:10px 12px;font-size:15px;font-family:inherit;font-weight:400">{{ body }}</textarea>
+  </label>
+  <p class="muted" style="margin:-6px 0 0">These fill in for each guest: <code>{name}</code> their first name, <code>{date}</code> their day, <code>{time}</code> their arrival window, <code>{link}</code> their own link.</p>
+  <label>Email subject <input type="text" name="subject" value="{{ subject }}"></label>
+
+  <label class="inline"><input type="checkbox" name="let_move" value="1" {{ 'checked' if let_move }}> <span><b>Let them pick a new day themselves.</b> Their link opens their booking so they can move it, even inside the {{ S.reschedule_cutoff_hours }}-hour cutoff. Untick to link to their ticket instead.</span></label>
+  <label class="inline"><input type="checkbox" name="close_day" value="1" {{ 'checked' if close_day }}> <span><b>Close {{ nice_date(day) }} to new bookings.</b></span></label>
+  <div class="row">
+    <label class="inline"><input type="checkbox" name="do_text" value="1" {{ 'checked' if do_text }}> <span>Text ({{ texting|length }})</span></label>
+    <label class="inline"><input type="checkbox" name="do_email" value="1" {{ 'checked' if do_email }}> <span>Email ({{ emailing|length }})</span></label>
+  </div>
+
+  <div class="card" style="background:#FBFAF5;gap:6px">
+    <b>What {{ (groups[0].name or 'the first guest').split(' ')[0] if groups else 'a guest' }} gets</b>
+    <pre style="font-size:14px;white-space:pre-wrap;margin:0">{{ sample_text }}</pre>
+    <span class="muted">{{ seg.chars }} characters · {{ seg.segments }} segment{{ 's' if seg.segments != 1 }}{% if not seg.plain %} · has a special character (curly quote, dash or emoji), so each segment holds only 70{% endif %}{% if do_text and texting %} · about {{ money(cost) if cost >= 0.01 else '$0.01' }} for {{ texting|length }} text{{ 's' if texting|length != 1 }}{% endif %}</span>
+  </div>
+
+  <div class="row">
+    <button class="btn ghost" name="action" value="preview">Update preview</button>
+    {% if preview %}
+    <button class="btn" name="action" value="send" {{ 'disabled' if not groups }} onclick="return confirm('Send this to {{ groups|length }} group{{ 's' if groups|length != 1 }}?')">Send to {{ groups|length }} group{{ 's' if groups|length != 1 }}</button>
+    {% else %}<span class="muted">Check the preview, then send.</span>{% endif %}
+  </div>
+</form>
+
+{% if groups %}
+<section class="card">
+  <h2>Who's booked</h2>
+  <div class="scroll"><table>
+    <tr><th>Arrives</th><th>Name</th><th>People</th><th>Text</th><th>Email</th></tr>
+    {% for b in groups %}
+    <tr><td>{{ window_label(b.window_start) }}</td><td>{{ b.name }}</td><td>{{ b.tickets }}</td>
+      <td>{% if b in texting %}{{ nice_phone(b.phone) }}{% else %}<span class="muted">{{ 'not opted in' if not b.sms_ok else 'no textable number' }}</span>{% endif %}</td>
+      <td>{{ b.email or '' }}</td></tr>
+    {% endfor %}
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

@@ -244,6 +244,8 @@ def send(booking, channel, subject, body):
                        (booking["id"], channel, recipient, subject, body, now().isoformat()))
     if channel == "email":
         farm_mail.deliver(db(), cur.lastrowid, "playdates")  # records sent / waiting / not sent on the message
+    else:
+        queue_text(db(), cur.lastrowid)  # out through Quo in the background (see farm_texts.py)
 
 
 def ticket_link(code):
@@ -371,6 +373,7 @@ def checkout(code):
         phone = request.form.get("phone", "").strip()
         sms_ok = 1 if request.form.get("sms_ok") else 0
         if not name: errors.append("Please enter your name.")
+        if sms_ok and not farm_texts.e164(phone): errors.append("To get texts, please enter a US mobile number (or untick the texts box).")
         if "@" not in email: errors.append("Please enter a valid email so we can send your tickets.")
         if not request.form.get("agree"): errors.append("Please agree to the ticket policy.")
         if not errors:
@@ -886,12 +889,9 @@ def admin_remind():
     s = get_settings()
     d = request.form["date"]
     rows = [dict(r) for r in db().execute("SELECT * FROM bookings WHERE date=? AND status='paid'", (d,))]
-    for b in rows:
-        send(b, "text", None, "Gooseberry Bridge Farm: See you {}! Your ticket & arrival details: {}".format(text_window(b, s), ticket_link(b["code"])))
-        send(b, "email", "See you soon at Gooseberry Bridge Farm",
-             "See you {}, arrival window {}. {}\nYour tickets: {}".format(nice_date(d, long=True), window_label(b["window_start"], s),
-                                                                         describe(b, s), ticket_link(b["code"])))
-    flash("Sent {} reminder(s) for {} (see Messages).".format(len(rows), nice_date(d)))
+    sent = sum(1 for b in rows if remind_booking(b, s))  # once per booking: the automatic ones count too (farm_texts.py)
+    flash("Sent {} reminder(s) for {}{} (see Messages).".format(sent, nice_date(d),
+          "; {} already had theirs".format(len(rows) - sent) if len(rows) > sent else ""))
     return redirect(url_for("admin_home", date=d))
 
 
@@ -1316,6 +1316,8 @@ import farm_passes  # noqa: E402  pass and gift codes at checkout, and the hide-
 farm_passes.register(sys.modules[__name__])
 import private_events  # noqa: E402  private events and set-aside times (see private_events.py)
 private_events.register(sys.modules[__name__])
+import farm_texts  # noqa: E402  texts through Quo, automatic reminders, messaging a day's guests (see farm_texts.py)
+farm_texts.register(sys.modules[__name__])
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5050))

@@ -1,0 +1,53 @@
+{% extends "admin_base.html" %}
+{% block title %}Texting{% endblock %}
+{% block body %}
+<a href="{{ url_for('admin_messages') }}" style="font-weight:700;text-decoration:none">‹ Messages</a>
+<section class="card">
+  <h1 style="font-size:26px">Texting through Quo</h1>
+  <p class="muted" style="margin:0">Booking confirmations (with the ticket link), day-before reminders, moved bookings and weather messages go out as texts from your Quo number, to guests who tick "text me". Replies come into the Quo app like any text. It costs $0.01 per segment, from your Quo credits.</p>
+  <div class="scroll"><table>
+    <tr><td>Connected to Quo</td><td>{% if st.key %}<b style="color:var(--green-dk)">Yes</b> (QUO_API_KEY is set){% else %}<b>Not yet.</b> In Quo: Workspace Settings › API › Generate API key. Then add it in Render › Environment as <code>QUO_API_KEY</code>.{% endif %}</td></tr>
+    <tr><td>Sends from</td><td>{% if st.from_id %}<b>{{ nice_phone(st.from_number) }}</b>{% else %}<b>Not picked yet.</b> Use "Find my Quo numbers" below.{% endif %}</td></tr>
+    <tr><td>Texting switched on</td><td>{% if st.on %}<b style="color:var(--green-dk)">On</b>: texts go out for real.{% else %}<b>Off (test mode).</b> Texts only show on the Messages page. Turn on with <code>PLAYDATE_TEXTS</code> = <code>on</code> in Render when playdates go live.{% endif %}</td></tr>
+    <tr><td>So far</td><td>{{ counts.get('sent', 0) }} texted · {{ counts.get('waiting', 0) + counts.get('queued', 0) }} waiting · {{ counts.get('failed', 0) }} not texted · {{ counts.get('off', 0) }} only shown here</td></tr>
+  </table></div>
+  <form method="post" class="row">
+    <input type="hidden" name="action" value="numbers">
+    <button class="btn ghost" {{ 'disabled' if not st.key }}>Find my Quo numbers</button>
+  </form>
+  {% if numbers %}
+  <div class="scroll"><table>
+    <tr><th>Number</th><th>Name in Quo</th><th></th></tr>
+    {% for n in numbers %}
+    <tr><td><b>{{ n.pretty }}</b></td><td>{{ n.name }}</td>
+      <td><form method="post"><input type="hidden" name="action" value="use"><input type="hidden" name="id" value="{{ n.id }}"><input type="hidden" name="number" value="{{ n.number }}">
+        <button class="btn {{ 'ghost' if n.id != st.from_id }}" style="min-height:36px">{{ 'Sending from this one' if n.id == st.from_id else 'Send from this number' }}</button></form></td></tr>
+    {% endfor %}
+  </table></div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Send a test text</h2>
+  <p class="muted" style="margin:0">Goes out right away, even while texting is switched off, so you can check it reaches your phone.</p>
+  <form method="post" class="row" style="align-items:flex-end">
+    <input type="hidden" name="action" value="test">
+    <label>Your mobile <input type="tel" name="phone" placeholder="(417) 555-0123" required></label>
+    <button class="btn" {{ 'disabled' if not (st.key and st.from_id) }}>Send test text</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Day-before reminders</h2>
+  <p class="muted" style="margin:0">They go out by themselves, once per booking: a text to guests who opted in, and an email. Someone who books after that time the day before doesn't get one (they just got their confirmation). The button on the Today page sends a day's reminders early; nobody gets two.</p>
+  <form method="post" style="display:flex;flex-direction:column;gap:12px">
+    <input type="hidden" name="action" value="settings">
+    <div class="grid">
+      <label>Days before (0 = no reminders) <input type="number" name="reminder_days" min="0" max="7" value="{{ st.reminder_days }}"></label>
+      <label>At <input type="time" name="reminder_time" value="{{ st.reminder_time }}"></label>
+      <label>Most texts a day (a safety limit) <input type="number" name="limit" min="0" value="{{ st.limit }}"></label>
+    </div>
+    <div><button class="btn">Save</button></div>
+  </form>
+</section>
+{% endblock %}

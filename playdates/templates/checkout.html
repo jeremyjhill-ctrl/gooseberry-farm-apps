@@ -60,7 +60,7 @@
   <label>Name <input type="text" name="name" autocomplete="name" value="{{ b.name or '' }}" required></label>
   <label>Email <input type="email" name="email" autocomplete="email" value="{{ b.email or '' }}" required></label>
   <label>Mobile phone <input type="tel" name="phone" autocomplete="tel" value="{{ b.phone or '' }}" placeholder="(417) 555-0123"></label>
-  <label class="inline"><input type="checkbox" name="sms_ok" {% if b.sms_ok is none or b.sms_ok %}checked{% endif %}> <span>Text me my confirmation and a reminder the day before. Reply STOP anytime.</span></label>
+  <label class="inline"><input type="checkbox" name="sms_ok" {% if errors and b.sms_ok %}checked{% endif %}> <span>Text me my ticket, a reminder the day before, and any weather updates. Msg &amp; data rates may apply. Reply STOP anytime to stop.</span></label>
   <h2 style="margin-top:8px">Ticket policy</h2>
   {% for para in policy %}<p style="margin:0;font-size:14px">{{ para }}</p>{% endfor %}
   <label class="inline"><input type="checkbox" name="agree" required> <span><strong>I agree to the ticket policy</strong></span></label>

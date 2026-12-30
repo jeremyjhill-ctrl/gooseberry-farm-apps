@@ -40,6 +40,16 @@
 </script>
 <p class="muted" style="margin:0;text-align:center;font-size:12px">Test version only: <a href="{{ staff_url }}">open the staff check-in screen</a> (what scanning the code does)</p>
 
+{% if not b.sms_ok %}
+<form method="post" action="{{ url_for('ticket_text', code=b.code) }}" class="card">
+  <h2>Get your ticket by text</h2>
+  <p style="margin:0;font-size:14px">We'll text this ticket to your phone, so it's handy at the gate, plus a reminder the day before.</p>
+  <label>Mobile phone <input type="tel" name="phone" autocomplete="tel" value="{{ b.phone or '' }}" placeholder="(417) 555-0123" required></label>
+  <label class="inline"><input type="checkbox" name="sms_ok" required> <span>Text me my ticket, a reminder the day before, and any weather updates. Msg &amp; data rates may apply. Reply STOP anytime to stop.</span></label>
+  <button class="btn">Text me my ticket</button>
+</form>
+{% endif %}
+
 <div class="warn"><b>{{ S.policy_short }}</b></div>
 
 <section class="card">
