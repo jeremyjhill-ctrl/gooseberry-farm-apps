@@ -59,7 +59,7 @@
   <h2>Your details</h2>
   <label>Name <input type="text" name="name" autocomplete="name" value="{{ b.name or '' }}" required></label>
   <label>Email <input type="email" name="email" autocomplete="email" value="{{ b.email or '' }}" required></label>
-  <label>Mobile phone <input type="tel" name="phone" autocomplete="tel" value="{{ b.phone or '' }}" placeholder="(417) 555-0123" required></label>
+  <label>Mobile phone <input type="tel" name="phone" autocomplete="tel" value="{{ b.phone or '' }}" placeholder="(417) 555-0123" id="phone" {{ '' if errors and not b.sms_ok else 'required' }}></label>
   <p class="note" style="margin:-4px 0 0" id="text-note">We'll text your ticket to this number, plus a reminder the day before and any weather changes. <b>Only texts about your booking, never ads.</b> Msg &amp; data rates may apply. Reply STOP anytime to stop.</p>
   <label class="inline"><input type="checkbox" name="no_texts" id="no_texts" {% if errors and not b.sms_ok %}checked{% endif %}> <span>Don't text me (email only)</span></label>
   <div class="warn" id="no-texts-warn" style="{{ '' if errors and not b.sms_ok else 'display:none' }}">Texting is how we reach families quickly. If we have to close for weather, you'll only hear by email, and you might not see it in time.</div>
@@ -69,7 +69,8 @@
   <button class="btn big">{{ 'Continue to payment' if total > 0 else 'Continue' }}</button>
 </form>
 <script>
-(function(){var box=document.getElementById('no_texts'),w=document.getElementById('no-texts-warn');if(box&&w)box.addEventListener('change',function(){w.style.display=box.checked?'':'none';});})();
+(function(){var box=document.getElementById('no_texts'),w=document.getElementById('no-texts-warn'),ph=document.getElementById('phone');
+  if(box&&w)box.addEventListener('change',function(){w.style.display=box.checked?'':'none';if(ph)ph.required=!box.checked;});})();
 (function(){var el=document.getElementById('clock');var s=+el.dataset.left;function t(){var m=Math.floor(s/60),x=s%60;el.textContent=m+':'+(x<10?'0':'')+x;if(s<=0){location.reload();return}s--;}t();setInterval(t,1000);})();
 </script>
 {% endblock %}
