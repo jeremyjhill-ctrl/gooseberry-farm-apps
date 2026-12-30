@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}{{ e.title }}{% endblock %}
+{% block heading %}{{ e.title }}{% endblock %}
+{% block body %}
+{% set plus = (' ' ~ tax_note) if tax_note == 'plus tax' else '' %}
+<section class="card sum">
+  <h1 style="font-size:24px">{{ long_date(e.date) }}</h1>
+  <div style="display:block;font-weight:800;font-size:18px">{{ when }}</div>
+  <div style="display:block">Just for your group at Gooseberry Bridge Farm.</div>
+  {% if sm.booked %}
+  <div style="display:block" class="note"><b>You're booked!</b> We can't wait to see you.</div>
+  {% endif %}
+</section>
+
+{% for x in errors %}<div class="flash" style="border-color:var(--red)">{{ x }}</div>{% endfor %}
+
+{% if not sm.booked %}
+{% if sm.pending %}
+<div class="warn row between">
+  <span>You started paying a moment ago. You can finish that payment, or change your details below and continue again.</span>
+  <a class="btn" href="{{ request.script_root }}/shop/pay/{{ sm.pending.order_code }}">Finish paying</a>
+</div>
+{% endif %}
+<form method="post" class="card" id="book">
+  <h2>Price</h2>
+  <p style="margin:0">{{ rule|capitalize }}{{ plus }}.</p>
+  <label>How many people are coming?
+    <input type="number" name="people" id="people" min="1" max="500" inputmode="numeric" required value="{{ f.people or e.people or '' }}" style="max-width:160px">
+  </label>
+  <div class="sum" style="display:flex;flex-direction:column;gap:6px" aria-live="polite">
+    <div><span>Price for <span id="n">{{ e.people or '…' }}</span> people</span><span id="price"></span></div>
+    {% if e.pay_mode == 'deposit' %}
+    <div class="total"><span>Deposit due now{{ plus }}</span><span id="now"></span></div>
+    <div><span>Balance due by {{ long_date(due) }}{{ plus }}</span><span id="later"></span></div>
+    {% else %}
+    <div class="total"><span>Due now{{ plus }}</span><span id="now"></span></div>
+    {% endif %}
+  </div>
+
+  <h2 style="margin-top:8px">Your details</h2>
+  <label>Name <input type="text" name="name" autocomplete="name" value="{{ f.name or e.name }}" required></label>
+  <label>Email <input type="email" name="email" autocomplete="email" value="{{ f.email or e.email }}" required></label>
+  <label>Mobile phone <input type="tel" name="phone" autocomplete="tel" value="{{ f.phone or e.phone }}" placeholder="(417) 555-0123"></label>
+  <label>Anything we should know? (optional)
+    <textarea name="notes" rows="3" style="border:1px solid #C9CEC0;border-radius:10px;padding:10px 12px;font-size:16px;font-family:inherit">{{ f.notes or e.notes }}</textarea>
+  </label>
+
+  <h2 style="margin-top:8px">Terms</h2>
+  {% for t in terms %}<p style="margin:0;font-size:14px">{{ t }}</p>{% endfor %}
+  <label class="inline"><input type="checkbox" name="agree" required> <span><strong>I agree to these terms</strong></span></label>
+  <button class="btn big">Continue to payment</button>
+</form>
+<script>
+(function(){
+  var min={{ e.price_min|float }}, per={{ e.price_per|float }}, mode="{{ e.pay_mode }}",
+      flat={{ e.deposit_flat|float if e.deposit_flat is not none else 'null' }}, pct={{ e.deposit_pct|float if e.deposit_pct is not none else 0 }};
+  var box=document.getElementById('people');
+  function m(x){x=Math.round(x*100)/100;return '$'+(x%1?x.toFixed(2):x.toFixed(0)).replace(/\B(?=(\d{3})+(?!\d))/g,',');}
+  function show(){
+    var n=parseInt(box.value,10)||0, price=Math.max(min, per*n), now=price;
+    if(mode==='deposit'){ now = flat!==null ? flat : (min ? min : price)*pct/100; now=Math.min(now, price); }
+    document.getElementById('n').textContent = n || '…';
+    document.getElementById('price').textContent = n ? m(price) : '';
+    document.getElementById('now').textContent = n ? m(now) : '';
+    var l=document.getElementById('later'); if(l){ l.textContent = n ? m(price-now) : ''; }
+  }
+  box.addEventListener('input', show); show();
+})();
+</script>
+
+{% else %}
+<section class="card sum">
+  <h2>Your event</h2>
+  <div><span>Group</span><span>{{ sm.people }} {{ 'person' if sm.people == 1 else 'people' }}</span></div>
+  <div><span>Price ({{ rule }})</span><span>{{ money(sm.price) }}</span></div>
+  <div><span>Paid so far</span><span>{{ money(sm.paid) }}</span></div>
+  {% if sm.balance > 0 %}
+  <div class="total"><span>Balance due by {{ long_date(due) }}{{ plus }}</span><span>{{ money(sm.balance) }}</span></div>
+  {% else %}
+  <div class="total"><span>Balance</span><span>Paid in full</span></div>
+  {% endif %}
+</section>
+
+{% if not e.final_people %}
+<form method="post" action="{{ url_for('private_event_balance', token=e.token) }}" class="card">
+  {% if sm.balance > 0 %}
+  <h2>Pay your balance</h2>
+  <p style="margin:0;font-size:14px">You can pay it here anytime before {{ long_date(due) }}{% if e.pay_mode == 'deposit' %}, or at the farm on the day{% endif %}. If your group size has changed, update it first.</p>
+  {% else %}
+  <h2>Group size changed?</h2>
+  <p style="margin:0;font-size:14px">The price is {{ rule }}. If more people are coming, update your group size here.</p>
+  {% endif %}
+  <div class="row">
+    <label>People coming <input type="number" name="people" min="1" max="500" inputmode="numeric" value="{{ sm.people }}" required style="max-width:140px"></label>
+    <button class="btn ghost" name="update" value="1" style="align-self:flex-end">Update</button>
+  </div>
+  {% if sm.balance > 0 %}<button class="btn big" name="pay" value="1">Pay {{ money(sm.balance) }}{{ plus }}</button>{% endif %}
+</form>
+{% endif %}
+
+<section class="card">
+  <h2>Terms you agreed to</h2>
+  {% for t in terms %}<p style="margin:0;font-size:14px">{{ t }}</p>{% endfor %}
+  <p class="muted" style="margin:0">Questions or need to change something? Just reply to your receipt email.</p>
+</section>
+{% endif %}
+{% endblock %}

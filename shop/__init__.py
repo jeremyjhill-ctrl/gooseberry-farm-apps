@@ -1328,7 +1328,7 @@ def create_app(store=None, farm=None):
         if cs and cs.get("status") == "complete" and o["status"] == "pending":
             return processing_page(o)  # paid with something that takes days to clear: never a second payment page
         if o["status"] != "pending":
-            return timed_out()
+            return timed_out(o)
         if (o.get("stripe_session") or "").startswith("cs_") and cs is None:
             return could_not_start(o)  # couldn't ask Stripe about their open page: never risk a second one
         if cents(o["total"]) == 0:
@@ -1375,7 +1375,20 @@ def create_app(store=None, farm=None):
         db().execute("UPDATE shop_orders SET stripe_session=?, hold_expires=? WHERE id=?", (cs["id"], held, o["id"]))
         return redirect(cs["url"])
 
-    def timed_out():
+    def event_page(o):
+        """A private event's payment (playdates/private_events.py) goes back to the customer's event page, not a cart."""
+        for l in o.get("lines") or []:
+            if l.get("kind") == "event":
+                for a in answers_of(l):
+                    if a.get("link") and str(a.get("a", "")).startswith(("https://", "http://")):
+                        return a["a"]
+        return ""
+
+    def timed_out(o=None):
+        if o and event_page(o):
+            return render_template("message.html", title="This payment page timed out",
+                                   body="Nothing was charged. Go back to your event page to try again.",
+                                   link=event_page(o), link_text="Back to my event")
         return render_template("message.html", title="This checkout timed out",
                                body="We held your items for {} minutes and they've been put back. You weren't charged.".format(HOLD_MINUTES),
                                link=url_for("cart_view"), link_text="Back to my cart")
@@ -1396,7 +1409,7 @@ def create_app(store=None, farm=None):
         if stripe:
             return pay_with_stripe(o)
         if o["status"] != "pending":
-            return timed_out()
+            return timed_out(o)
         error = None
         if request.method == "POST":
             card = "".join(ch for ch in request.form.get("card", "") if ch.isdigit())
@@ -1423,6 +1436,8 @@ def create_app(store=None, farm=None):
                 settle_with_stripe(o)
             if order_by_code(code)["status"] == "paid":
                 return redirect(url_for("order", code=o["code"]))
+        if event_page(o):
+            return redirect(event_page(o))  # a private event's payment: back to their event page
         flash("No payment was made. Your cart is just as you left it.")
         return redirect(url_for("cart_view"))
 
@@ -1498,7 +1513,8 @@ def create_app(store=None, farm=None):
             gifts = json.loads(l["gift_for"] or "[]") if l["kind"] == "pass" else []
             items.append({"qty": l["qty"], "name": l["name"], "amount": money(l["unit_price"] * l["qty"]),
                           "note": "; ".join(("A gift for " + g) if g else "For you" for g in gifts),
-                          "answers": [{"q": a["q"], "a": a.get("a", ""), "url": answer_text(a, True) if a.get("photo") else ""}
+                          "answers": [{"q": a["q"], "a": a.get("a", ""), "label": a.get("label", ""),
+                                       "url": answer_text(a, True) if a.get("photo") else (a.get("a", "") if a.get("link") else "")}
                                       for a in answers_of(l)]})
         passes = [{"title": p["title"], "gift_for": p["gift_for"], "code": fp.pretty_code(p["code"]),
                    "url": url_for("pass_page", code=p["code"], _external=True), "qr": url_for("pass_qr", code=p["code"], _external=True),

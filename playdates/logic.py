@@ -195,17 +195,41 @@ def nice_date(d, long=False):
 
 # ---------------------------------------------------------------- schedule
 
+def blocked_by(t, length, s):
+    """The label of the set-aside time or private event that stops a group arriving in the window starting at
+    minute t, or None. s["blocks"] holds the day's (see private_events.blocks_on, added Dec 30, 2026).
+    'clear' keeps the farm to ourselves: no group may still be here when it starts (each stays stay_minutes).
+    'arrivals' only stops arrivals during it."""
+    stay = int(s["stay_minutes"])
+    for b in s.get("blocks") or ():
+        bs, be = to_min(b["start"]), to_min(b["end"])
+        if b.get("mode") == "arrivals":
+            hit = t < be and t + length > bs
+        else:
+            hit = t < be and t + stay > bs
+        if hit:
+            return b.get("label") or "Set aside"
+    return None
+
+
 def windows_for(s):
-    """All arrival windows in a day, including planned empty 'gap' windows."""
+    """All arrival windows in a day, including planned empty 'gap' windows and windows a block covers
+    (those are gaps too, with the block's label). The break pattern starts over after a block."""
     out = []
     length = max(5, int(s["window_minutes"]))
     start, end = to_min(s["first_arrival"]), to_min(s["close_time"])
     gap_every = int(s["gap_every"])
-    i = 0
+    i = k = 0
     t = start
     while t + length <= end:
-        gap = gap_every > 0 and (i % (gap_every + 1)) == gap_every
-        out.append({"start": from_min(t), "gap": gap, "index": i})
+        block = blocked_by(t, length, s)
+        if block:
+            out.append({"start": from_min(t), "gap": True, "index": i, "block": block})
+            k = 0
+        else:
+            gap = gap_every > 0 and (k % (gap_every + 1)) == gap_every
+            out.append({"start": from_min(t), "gap": gap, "index": i})
+            k += 1
         t += length
         i += 1
     return out
@@ -274,10 +298,12 @@ def fits(start, tickets, bookings, s, cap):
     """
     stay = int(s["stay_minutes"])
     st = to_min(start)
-    windows = {w["start"]: w["gap"] for w in windows_for(s)}
+    windows = {w["start"]: w for w in windows_for(s)}
     if start not in windows:
         return False, "Not one of the arrival times"
-    if windows[start]:
+    if windows[start].get("block"):
+        return False, "That time is set aside"
+    if windows[start]["gap"]:
         return False, "That's a planned break"
     same_window = [b for b in bookings if b["window_start"] == start]
     if len(same_window) >= int(s["groups_per_window"]):
@@ -319,6 +345,7 @@ def timeline(bookings, s, cap):
         here = on_farm_at(st, bookings, stay)
         rows.append({
             "start": w["start"], "label": nice_time(w["start"]), "gap": w["gap"], "offgrid": w.get("offgrid", False),
+            "block": w.get("block"),
             "arriving": arriving, "on_farm": here, "cap": cap,
             "pct": min(100, int(round(100.0 * here / cap))) if cap else 0,
         })

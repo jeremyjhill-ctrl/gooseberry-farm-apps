@@ -62,6 +62,29 @@
     </div>
     <p class="muted" style="margin:0">Saving never moves or cancels anyone who already booked.</p>
   </form>
+
+  <h3 style="margin:6px 0 0">Private events and set-aside times</h3>
+  {% set evs = private_on(editing.date) %}{% set sas = set_aside_on(editing.date) %}
+  {% for ev in evs %}
+  <a class="note row between" href="{{ url_for('admin_event', eid=ev.id) }}" style="text-decoration:none;color:inherit">
+    <span><b>Private event {{ ev.when }}</b> · {{ ev.title }}{% if ev.name %} · {{ ev.name }}{% endif %}</span><span>{{ ev.sum.label }}</span></a>
+  {% endfor %}
+  {% for b in sas %}
+  <div class="row between note">
+    <span><b>{{ short_range(b.start_time, b.end_time) }}</b> {{ 'farm to ourselves' if b.mode != 'arrivals' else 'no new arrivals' }}{% if b.label %} · {{ b.label }}{% endif %}</span>
+    <form method="post" action="{{ url_for('admin_block_delete', bid=b.id) }}"><input type="hidden" name="back" value="{{ url_for('admin_calendar', edit=editing.date) }}#editor"><button class="btn ghost" style="min-height:36px">Remove</button></form>
+  </div>
+  {% endfor %}
+  {% if evs %}<p class="muted" style="margin:0">Playdate guests can't book arrivals that would overlap {{ 'it' if evs|length == 1 else 'them' }}{% if not editing.live %}, and this day stays hidden until you release it{% endif %}.</p>{% endif %}
+  <form method="post" action="{{ url_for('admin_block_add') }}" class="row" style="align-items:flex-end">
+    <input type="hidden" name="date" value="{{ editing.date }}"><input type="hidden" name="back" value="{{ url_for('admin_calendar', edit=editing.date) }}#editor">
+    <label>Set aside from <input type="time" name="start_time" required></label>
+    <label>to <input type="time" name="end_time" required></label>
+    <label>Kind <select name="mode"><option value="clear">Farm to ourselves</option><option value="arrivals">Just no new arrivals</option></select></label>
+    <label style="flex:1;min-width:140px">For <input type="text" name="label" placeholder="e.g. lunch break"></label>
+    <button class="btn ghost">Set aside</button>
+  </form>
+  <div><a class="btn ghost" href="{{ url_for('admin_event_new', date=editing.date) }}">New private event on this day</a></div>
 </section>
 {% endif %}
 
@@ -83,6 +106,7 @@
             {% if c.cap is not none and (c.live or c.usual) %}<span class="mday-cap">max {{ c.cap }} at once</span>{% endif %}
             {% if c.groups %}<span class="mday-bk">{{ c.groups }} groups · {{ c.people }} people</span>{% endif %}
             {% if c.stopped %}<span class="mday-bk" style="color:var(--red)">stopped</span>{% endif %}
+            {% for x in c.events %}<span class="mday-bk" style="color:#6B3FA0">private {{ x }}</span>{% endfor %}
           </button>
         </form>
         <a class="mday-edit" href="{{ url_for('admin_calendar', edit=c.date) }}#editor" aria-label="Hours, crowd limit and notes for {{ nice_date(c.date) }}">{{ '✎ edit' if c.custom or c.cap is not none or c.own_breaks else 'edit' }}</a>

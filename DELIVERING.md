@@ -107,3 +107,17 @@ Publish Farm Apps updates the folder's code from git after publishing, which kee
 - **The gift link** (`shop/practice.py`, `/hello/<token>`): a QR code that signs one person in. Only someone from the farm can make one, only for a
   login whose one box is that shop, only during practice time, for 1, 3 or 7 days. Only its SHA-256 fingerprint is saved. Never widen it to
   a login with other boxes, and never put a password in a link.
+
+## Private events and set-aside times (Dec 30, 2026)
+- `playdates/private_events.py` (registered at the end of app.py, after farm_passes). Tables: `private_events`, `private_event_payments`,
+  `day_blocks` (all in ID_TABLES). The farm side only; friends' shops never see them, so nothing goes in practice.py's CLEARED.
+- The booking rules see them in one place: `sfor()` puts the day's blocks in `s["blocks"]`, and `logic.windows_for()` marks covered windows
+  as gaps with a `block` label (the break pattern starts over after a block). With no blocks, every window is exactly as before.
+  "Farm to ourselves" (private events always) blocks arrivals whose stay would overlap; "just no new arrivals" blocks only arrivals inside it.
+- A card payment is a shop order with one line, `kind='event'`, `fulfillment='event'`, `product_id` NULL, taxable, its answers carrying the
+  date, time, group, balance and a `link` answer back to the event page (the shop uses that link for "See your event", and to send a buyer
+  who backs out or times out back to the event instead of a cart). So Stripe, receipts, hello@ alerts, Orders, refunds and the sales-tax
+  report need nothing new. An event payment counts when its order is paid, less any refund marked on the order. Cash/Square/check payments
+  are rows in private_event_payments only (not in the shop's sales-tax report: Square and the cash records have them).
+- "Release your usual days through" skips a day with a private event until Jeremy releases it himself.
+- `tests/private_events_test.py` (also on Postgres). Publish doesn't run it yet; Claude runs it before delivering.

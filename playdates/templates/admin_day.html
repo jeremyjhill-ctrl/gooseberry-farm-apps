@@ -30,12 +30,18 @@
   </div>
 </section>
 
+{% for ev in private_on(day) %}
+<a class="note row between" href="{{ url_for('admin_event', eid=ev.id) }}" style="text-decoration:none;color:inherit;border:2px solid var(--green)">
+  <span><b>Private event {{ ev.when }}</b> · {{ ev.title }}{% if ev.name %} · {{ ev.name }}{% endif %}{% if ev.sum.people %} · {{ ev.sum.people }} people{% endif %}</span>
+  <span style="font-weight:700">{{ ev.sum.label }}</span>
+</a>
+{% endfor %}
 <section class="card cal-card">
   <div class="scroll">
   <div class="cal" style="grid-template-columns: 78px 64px repeat({{ lanes }}, minmax(150px, 1fr)); grid-template-rows: 28px repeat({{ rows|length }}, 34px);">
     <div class="cal-h">Time</div><div class="cal-h">On farm</div><div class="cal-h" style="grid-column: 3 / span {{ lanes }}">Groups</div>
     {% for r in rows %}
-      <div class="cal-t {{ 'hour' if r.hour }} {{ 'gap' if r.gap }} {{ 'after' if r.after }}" style="grid-row: {{ loop.index + 1 }}">{{ r.label }}{% if r.gap %}<small>break</small>{% endif %}</div>
+      <div class="cal-t {{ 'hour' if r.hour }} {{ 'gap' if r.gap }} {{ 'after' if r.after }}" style="grid-row: {{ loop.index + 1 }}">{{ r.label }}{% if r.gap %}<small>{{ r.why if r.why and r.why != 'break' else 'break' }}</small>{% endif %}</div>
       <div class="cal-n {{ 'over' if r.over }} {{ 'hour' if r.hour }}" style="grid-row: {{ loop.index + 1 }}">{{ r.on_farm }}</div>
       <div class="cal-line {{ 'hour' if r.hour }} {{ 'gap' if r.gap }}" style="grid-row: {{ loop.index + 1 }}; grid-column: 3 / span {{ lanes }}"></div>
     {% endfor %}

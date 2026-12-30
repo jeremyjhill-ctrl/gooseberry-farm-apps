@@ -201,6 +201,7 @@ def sfor(d, s):
     out = dict(s, first_arrival=start, close_time=end)
     if p and p.get("gap_every") is not None:
         out["gap_every"] = int(p["gap_every"])
+    out["blocks"] = private_events.blocks_on(db(), d)  # set-aside times and private events (see private_events.py)
     return out
 
 
@@ -666,11 +667,11 @@ def admin_day():
     end = max(last_arrival + stay, logic.to_min(s["close_time"]))
     rows = []
     t = first
-    gaps = {w["start"] for w in logic.windows_for(s) if w["gap"]}
+    gaps = {w["start"]: w.get("block") or "break" for w in logic.windows_for(s) if w["gap"]}
     while t < end:
         hhmm = logic.from_min(t)
         here = logic.on_farm_at(t, bookings, stay)
-        rows.append({"label": nice_time(hhmm), "on_farm": here, "over": here > cap, "gap": hhmm in gaps,
+        rows.append({"label": nice_time(hhmm), "on_farm": here, "over": here > cap, "gap": hhmm in gaps, "why": gaps.get(hhmm),
                      "after": t > last_arrival, "hour": t % 60 == 0})
         t += length
     placed, lanes = logic.lanes_for(bookings, s)
@@ -947,6 +948,7 @@ def admin_calendar():
     counts = {r["date"]: (r["g"], r["t"]) for r in db().execute(
         "SELECT date, COUNT(*) AS g, SUM(tickets) AS t FROM bookings WHERE status='paid' GROUP BY date")}
     first, last = logic.parse_date(s["season_start"]), logic.parse_date(s["season_end"])
+    events = private_events.event_days(db())
     cal = pycal.Calendar(firstweekday=6)  # weeks start on Sunday
     months = []
     y, m = first.year, first.month
@@ -968,6 +970,7 @@ def admin_calendar():
                     "hours": logic.short_range(start, end), "custom": source == "custom",
                     "groups": g, "people": t or 0, "stopped": d in stopped, "note": p.get("note") or "",
                     "cap": caps.get(d), "own_breaks": p.get("gap_every") is not None,
+                    "events": events.get(d, []),
                 })
             weeks.append(row)
         months.append({"label": dt.date(y, m, 1).strftime("%B %Y"), "id": "m-{}-{:02d}".format(y, m), "weeks": weeks})
@@ -1052,13 +1055,22 @@ def admin_calendar_release():
     day = max(today(), logic.parse_date(s["season_start"]))
     end = min(through, logic.parse_date(s["season_end"]))
     n = 0
+    events, skipped = private_events.event_days(db()), []
     while day <= end:
         if logic.WEEKDAYS[day.weekday()] in s["open_days"]:
             d = day.isoformat()
+            plan_row = day_plan().get(d) if d in events else None
+            if d in events and not (plan_row and plan_row.get("live")):
+                skipped.append(d)  # a day with a private event waits until you release it yourself
+                day += dt.timedelta(days=1)
+                continue
             db().execute("INSERT OR IGNORE INTO day_plan(date, live) VALUES (?, 0)", (d,))
             n += db().execute("UPDATE day_plan SET live=1, released_at=? WHERE date=? AND live=0", (now().isoformat(), d)).rowcount
         day += dt.timedelta(days=1)
     flash("Released {} more day(s) through {}.".format(n, nice_date(through)))
+    if skipped:
+        flash("Not released: {} (private event). Release {} from {} own day when you're ready.".format(
+            ", ".join(nice_date(d) for d in skipped), "it" if len(skipped) == 1 else "them", "its" if len(skipped) == 1 else "their"))
     return redirect(url_for("admin_calendar"))
 
 
@@ -1302,6 +1314,8 @@ import farm_auth  # noqa: E402  personal logins (see farm_auth.py); the shared p
 farm_auth.attach_playdates(sys.modules[__name__])
 import farm_passes  # noqa: E402  pass and gift codes at checkout, and the hide-the-booking-page switch (see farm_passes.py)
 farm_passes.register(sys.modules[__name__])
+import private_events  # noqa: E402  private events and set-aside times (see private_events.py)
+private_events.register(sys.modules[__name__])
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5050))

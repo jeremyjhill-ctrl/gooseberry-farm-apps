@@ -50,6 +50,12 @@
   <div class="row">
     {% for d in upcoming %}<a class="pill {% if d.date == day %}on{% endif %}" href="{{ url_for('admin_home', date=d.date) }}">{{ nice_date(d.date) }}</a>{% endfor %}
   </div>
+{% for ev in private_on(day) %}
+  <a class="note row between" href="{{ url_for('admin_event', eid=ev.id) }}" style="text-decoration:none;color:inherit;border:2px solid var(--green)">
+  <span><b>Private event {{ ev.when }}</b> · {{ ev.title }}{% if ev.name %} · {{ ev.name }}{% endif %}{% if ev.sum.people %} · {{ ev.sum.people }} people{% endif %}</span>
+  <span style="font-weight:700">{{ ev.sum.label }}</span>
+</a>
+{% endfor %}
   <div class="row muted"><span><b>{{ totals.groups }}</b> groups</span>·<span><b>{{ totals.tickets }}</b> people</span>·<span><b>{{ totals.in }}</b> checked in</span>·<span>Max on the farm: <b>{{ cap }}</b></span></div>
   <div class="row">
     <a class="btn" href="{{ url_for('admin_day', date=day) }}">Open day sheet</a>
@@ -62,7 +68,7 @@
     <tbody>
     {% for r in tl %}
       {% if r.gap and not r.arriving %}
-        <tr class="gaprow"><td>{{ r.label }}</td><td colspan="4">planned break · {{ r.on_farm }} on the farm</td>{{ quick(r) }}</tr>
+        <tr class="gaprow"><td>{{ r.label }}</td><td colspan="4">{{ r.block|lower if r.block else 'planned break' }} · {{ r.on_farm }} on the farm</td>{{ quick(r) }}</tr>
       {% else %}
         {% set n = r.arriving|length %}
         {% if n == 0 %}
@@ -70,7 +76,7 @@
         {% endif %}
         {% for b in r.arriving %}
           <tr>
-            {% if loop.first %}<td rowspan="{{ n }}">{{ r.label }}{% if r.gap %}<div class="muted" style="font-style:italic">planned break</div>{% elif r.offgrid %}<div class="muted" style="font-style:italic">not a current arrival time</div>{% endif %}</td>
+            {% if loop.first %}<td rowspan="{{ n }}">{{ r.label }}{% if r.gap %}<div class="muted" style="font-style:italic">{{ r.block|lower if r.block else 'planned break' }}</div>{% elif r.offgrid %}<div class="muted" style="font-style:italic">not a current arrival time</div>{% endif %}</td>
             <td rowspan="{{ n }}"><div class="row" style="gap:6px;flex-wrap:nowrap"><div class="bar" style="flex:1"><span class="{{ 'hot' if r.pct >= 90 }}" style="width:{{ r.pct }}%"></span></div><span class="muted">{{ r.on_farm }}/{{ r.cap }}</span></div></td>{% endif %}
             <td><b>{{ b.name or '(checking out)' }}</b>{% if b.status == 'held' %} <span class="tag held">holding</span>{% endif %}{% if b.checked_in %} <span class="tag in">checked in</span>{% endif %}
               <div class="muted">{{ b.phone or '' }}{% if b.under2 %} · {{ b.under2 }} under 2{% endif %}</div></td>

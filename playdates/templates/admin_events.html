@@ -1,0 +1,65 @@
+{% extends "admin_base.html" %}
+{% block title %}Private events{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="row between">
+    <div>
+      <h1 style="font-size:26px">Private events</h1>
+      <p class="muted" style="margin:4px 0 0">Birthday parties and private visits. Each one gets its own link: the customer enters their details there and pays in full or a deposit. The day doesn't need to be released, and playdate guests can't book arrivals that would overlap it.</p>
+    </div>
+    <a class="btn" href="{{ url_for('admin_event_new', date=new_date or None) }}">New private event</a>
+  </div>
+  <div class="row">
+    <a class="pill {{ 'on' if not show_past }}" href="{{ url_for('admin_events') }}">Coming up</a>
+    <a class="pill {{ 'on' if show_past }}" href="{{ url_for('admin_events', past=1) }}">Past</a>
+  </div>
+  {% if events %}
+  <div class="scroll">
+  <table>
+    <tr><th>When</th><th>Event</th><th>People</th><th>Where it stands</th></tr>
+    {% for e in events %}
+    <tr style="{{ 'opacity:.55' if e.status == 'cancelled' }}">
+      <td><a href="{{ url_for('admin_event', eid=e.id) }}" style="font-weight:800">{{ nice_date(e.date) }}</a><div class="muted">{{ e.when }}</div></td>
+      <td><a href="{{ url_for('admin_event', eid=e.id) }}">{{ e.title }}</a><div class="muted">{{ e.name or 'no details yet' }}</div></td>
+      <td>{{ e.sum.people or '—' }}</td>
+      <td>{% if e.sum.state == 'open' %}<span class="muted">{{ e.sum.label }}</span>{% elif e.sum.state == 'balance' %}<span style="{{ 'color:var(--red);font-weight:700' if e.sum.late }}">{{ e.sum.label }}</span>{% elif e.sum.state == 'paid' %}<b style="color:var(--green-dk)">{{ e.sum.label }}</b>{% else %}{{ e.sum.label }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% else %}
+  <p class="muted" style="margin:0">{{ 'No past private events.' if show_past else 'Nothing coming up yet.' }}</p>
+  {% endif %}
+</section>
+
+<section class="card" id="blocks">
+  <h2>Set aside a time</h2>
+  <p class="muted" style="margin:0">Keeps playdate guests from booking a time on one day: a break, chores, a field trip. It works on released and unreleased days, and never moves anyone already booked.</p>
+  <form method="post" action="{{ url_for('admin_block_add') }}" style="display:flex;flex-direction:column;gap:12px">
+    <div class="grid">
+      <label>Day <input type="date" name="date" value="{{ new_date }}" required></label>
+      <label>From <input type="time" name="start_time" required></label>
+      <label>To <input type="time" name="end_time" required></label>
+    </div>
+    <label>What it's for (only you see this) <input type="text" name="label" placeholder="e.g. lunch break, feeding time"></label>
+    <label class="inline"><input type="radio" name="mode" value="clear" checked style="width:22px;height:22px;accent-color:var(--green);margin:0"> <span><b>Farm to ourselves.</b> No playdate groups on the farm then, so nobody can arrive in the {{ S.stay_minutes }} minutes before it either.</span></label>
+    <label class="inline"><input type="radio" name="mode" value="arrivals" style="width:22px;height:22px;accent-color:var(--green);margin:0"> <span><b>Just no new arrivals.</b> Groups already here can stay; nobody new arrives in that time.</span></label>
+    <label>Repeat every week through (optional) <input type="date" name="until" style="max-width:220px"></label>
+    <div><button class="btn">Set aside</button></div>
+  </form>
+  {% if blocks %}
+  <div class="scroll">
+  <table>
+    <tr><th>Day</th><th>Time</th><th>Kind</th><th>For</th><th></th></tr>
+    {% for b in blocks %}
+    <tr>
+      <td>{{ nice_date(b.date) }}</td><td>{{ short_range(b.start_time, b.end_time) }}</td>
+      <td>{{ 'Farm to ourselves' if b.mode != 'arrivals' else 'No new arrivals' }}</td><td>{{ b.label }}</td>
+      <td><form method="post" action="{{ url_for('admin_block_delete', bid=b.id) }}"><button class="btn ghost" style="min-height:36px">Remove</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

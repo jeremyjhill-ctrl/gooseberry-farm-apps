@@ -18,7 +18,8 @@ JS = """() => {
 }"""
 pages = ["/shop/admin", "/shop/admin/products/new?kind=item", "/shop/admin/products/new?kind=pass", "/shop/admin/pages", "/shop/admin/credits",
          "/shop/admin/passes/new", "/shop/admin/settings", "/shop/admin/orders", "/shop/admin/scan",
-         "/admin", "/admin/settings", "/admin/calendar", "/admin/bookings", "/admin/reports", "/account/logins", "/account/password"]
+         "/admin", "/admin/settings", "/admin/calendar", "/admin/bookings", "/admin/reports", "/account/logins", "/account/password",
+         "/admin/events", "/admin/events/new"]
 problems = 0
 with sync_playwright() as p:
     br = p.chromium.launch(executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"))
